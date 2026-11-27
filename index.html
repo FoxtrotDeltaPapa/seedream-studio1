@@ -788,7 +788,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v102</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v105</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1125,13 +1125,50 @@
     </div>
   </div>
 
+  <label class="field-label" style="margin-top:14px;">Images de plan (Seedream)</label>
+  <div class="row">
+    <div>
+      <label class="field-label">Qualité</label>
+      <select id="filmImgQuality">
+        <option value="basic">Basic (1K)</option>
+        <option value="high" selected>High (2K)</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label">Format de sortie</label>
+      <select id="filmImgFormat">
+        <option value="png" selected>PNG</option>
+        <option value="jpeg">JPEG</option>
+      </select>
+    </div>
+  </div>
+  <label class="field-label" style="margin-top:8px;">Format de l'image</label>
+  <select id="filmImgAspect">
+    <option value="" selected>Comme le film</option>
+    <option value="16:9">16:9</option>
+    <option value="9:16">9:16</option>
+    <option value="1:1">1:1</option>
+    <option value="4:3">4:3</option>
+    <option value="3:4">3:4</option>
+    <option value="3:2">3:2</option>
+    <option value="2:3">2:3</option>
+    <option value="21:9">21:9</option>
+  </select>
+  <details style="margin-top:8px;">
+    <summary style="cursor:pointer; font-size:14px;">⚙️ JSON avancé (Seedream)</summary>
+    <label class="field-label" style="margin-top:8px;">Champs supplémentaires ajoutés à « input »</label>
+    <textarea id="filmImgExtra" style="min-height:70px; font-family:monospace;" placeholder='Ex : {"seed": 1234}'></textarea>
+    <label class="field-label" style="margin-top:8px;">Dernier JSON envoyé à kie.ai</label>
+    <pre id="filmImgLastJson" style="white-space:pre-wrap; word-break:break-all; font-size:12px; max-height:220px; overflow:auto; margin:0;">Aucune image créée pour l'instant.</pre>
+  </details>
+
   <label class="field-label" style="margin-top:14px;">Références du film</label>
   <select id="filmRefMode">
     <option value="chars" selected>Personnages seulement</option>
     <option value="images">Images de référence seulement</option>
     <option value="both">Personnages + images de référence</option>
   </select>
-  <div class="empty-hint" style="margin:6px 0 10px;">Ce choix s'applique à l'assistant IA, aux images de plan (Seedream) et aux vidéos.</div>
+  <div class="empty-hint" style="margin:6px 0 10px;">Ce choix s'applique aux images de plan (Seedream) et aux vidéos. L'assistant IA ne voit jamais les images.</div>
   <div id="filmCharBlock">
     <label class="field-label">Personnages (4 max)</label>
     <div id="filmCharList"></div>
@@ -1163,7 +1200,7 @@
   <div class="empty-hint" style="margin-bottom:12px;">Activé, les plans sont générés l'un après l'autre (plus long, mais plus cohérent). Désactivé, ils sont tous lancés en même temps. Si la capture d'image est bloquée par le serveur vidéo, le plan est généré sans elle et l'app te le signale.</div>
 
   <h2 style="margin-top:18px;">✨ Scénario → plans (assistant IA)</h2>
-  <div class="empty-hint" style="margin-bottom:8px;">Raconte ce que tu veux : l'IA écrit pour chaque plan l'action vidéo et la description de l'image de départ, en tenant compte des personnages cochés (leurs planches lui sont montrées) et d'une image de référence si tu en ajoutes une. Le nombre et la durée des plans sont ceux réglés plus haut.</div>
+  <div class="empty-hint" style="margin-bottom:8px;">Raconte ce que tu veux : l'IA découpe l'histoire en plans et écrit pour chacun l'action vidéo et le cadrage de l'image de départ. Elle ne voit aucune image et n'invente ni couleur, ni vêtement, ni lieu : l'apparence vient de tes références et de Seedream. Le nombre et la durée des plans sont ceux réglés plus haut.</div>
   <textarea id="filmScenario" placeholder="Ex : Ana arrive de nuit dans un bar désert, découvre une lettre sur le comptoir, la lit, puis part en courant sous la pluie."></textarea>
   <div class="row" style="margin-top:8px;">
     <div>
@@ -5035,7 +5072,7 @@
   function loadFilm() {
     try {
       const f = JSON.parse(localStorage.getItem(STORAGE_FILM) || "null");
-      if (f && Array.isArray(f.shots) && f.shots.length) { f.shots.forEach(s => { if (s.imgStatus === "running") s.imgStatus = "idle"; }); return f; }
+      if (f && Array.isArray(f.shots) && f.shots.length) { f.shots.forEach(s => { if (s.imgStatus === "running" && !s.imgTaskId) s.imgStatus = "idle"; }); return f; }
     } catch (e) { /* ignore */ }
     return newFilm();
   }
@@ -5250,24 +5287,29 @@
       const bible = film.bible.trim() ? "Contexte du film : " + film.bible.trim() : "";
       const cons = film.chars.length ? buildConsistencyText("filmConsistencyFace", "filmConsistencyBody", "filmConsistencyHair") : "";
       const prompt = [refText, bible, "Image fixe cinématographique : premier cadre du plan " + (i + 1) + ". " + text, cons].filter(Boolean).join("\n\n");
-      const aspect = film.aspect === "adaptive" ? "16:9" : film.aspect;
+      const aspect = film.imgAspect || (film.aspect === "adaptive" ? "16:9" : film.aspect);
       const nsfw = film.nsfw === "true";
+      const quality = film.imgQuality || "high";
+      const fmt = film.imgFormat || "png";
+      let extra = {};
+      if ((film.imgExtra || "").trim()) {
+        try { extra = JSON.parse(film.imgExtra); } catch (e) { throw new Error("le JSON avancé n'est pas valide (" + e.message + ")"); }
+        if (!extra || typeof extra !== "object" || Array.isArray(extra)) throw new Error("le JSON avancé doit être un objet, ex : {\"seed\": 1234}");
+      }
       const body = refs.length
-        ? buildI2IBody("seedream", prompt, refs.map(r => r.url), aspect, "high", "png", nsfw)
-        : buildT2IBody("seedream", prompt, aspect, "high", "png", nsfw, { basic: "1K", high: "2K" });
+        ? buildI2IBody("seedream", prompt, refs.map(r => r.url), aspect, quality, fmt, nsfw)
+        : buildT2IBody("seedream", prompt, aspect, quality, fmt, nsfw, { basic: "1K", high: "2K" });
+      Object.assign(body.input, extra);
+      try { $("filmImgLastJson").textContent = JSON.stringify(body, null, 2); } catch (e) { /* ignore */ }
       s.imgNote = "Envoi…"; refreshFilmShot(i);
       const taskId = await filmCreateTask(body, apiKey);
-      const url = await pollTask(taskId, apiKey, msg => { s.imgNote = msg; refreshFilmShot(i); }, 150);
-      filmRevokeImg(i);
-      s.imgUrl = url; s.imgAt = Date.now(); s.imgLocal = false; s.imgStatus = "success";
-      s.imgNote = warnings.length ? "⚠ " + warnings.join(" ") : "";
+      s.imgTaskId = taskId;
       saveFilm();
-      await filmSaveImgLocally(i);
-      refreshFilmShot(i);
-      return true;
+      return await filmPollImage(i, apiKey, warnings);
     } catch (err) {
       s.imgStatus = "idle";
       s.imgNote = (err.message === "NETWORK_LOST" || err.message === "TIMEOUT") ? "Connexion perdue ou délai dépassé : l'image n'a pas pu être récupérée, réessaie." : "❌ Échec : " + (err.message || "inconnu");
+      setFilmStatus("Image du plan " + (i + 1) + " : " + s.imgNote, "err");
       saveFilm();
       refreshFilmShot(i);
       return false;
@@ -5275,10 +5317,58 @@
       filmImgBusy[i] = false;
     }
   }
+  // Follows an image task until it ends. If the connection drops (app in the background...),
+  // the task stays "running" and is picked up again later: the image is not lost.
+  async function filmPollImage(i, apiKey, warnings) {
+    const s = film.shots[i];
+    const tid = s.imgTaskId;
+    try {
+      const url = await pollTask(tid, apiKey, msg => { s.imgNote = msg; refreshFilmShot(i); }, 150);
+      if (s.imgTaskId !== tid) return false; // cancelled meanwhile
+      filmRevokeImg(i);
+      s.imgUrl = url; s.imgAt = Date.now(); s.imgLocal = false; s.imgStatus = "success"; s.imgTaskId = null;
+      s.imgNote = (warnings && warnings.length) ? "⚠ " + warnings.join(" ") : "";
+      saveFilm();
+      refreshFilmShot(i);
+      setFilmStatus("Image du plan " + (i + 1) + " prête.", "ok");
+      await filmWithTimeout(filmSaveImgLocally(i), 40000, "copie trop longue").catch(() => {});
+      refreshFilmShot(i);
+      return true;
+    } catch (err) {
+      if (s.imgTaskId !== tid) return false; // cancelled meanwhile
+      if (err.message === "NETWORK_LOST" || err.message === "TIMEOUT") {
+        s.imgStatus = "running";
+        s.imgNote = "Connexion interrompue ou attente trop longue : l'image peut encore arriver, l'app réessaie automatiquement.";
+        saveFilm();
+        refreshFilmShot(i);
+        setTimeout(filmResumeImages, 15000);
+        return false;
+      }
+      s.imgStatus = "idle"; s.imgTaskId = null;
+      s.imgNote = "❌ Échec : " + (err.message || "inconnu");
+      setFilmStatus("Image du plan " + (i + 1) + " : " + s.imgNote, "err");
+      saveFilm();
+      refreshFilmShot(i);
+      return false;
+    }
+  }
+  async function filmResumeImages() {
+    const apiKey = $("apiKey").value.trim();
+    if (!apiKey) return;
+    for (let i = 0; i < film.shots.length; i++) {
+      const s = film.shots[i];
+      if (s.imgStatus === "running" && s.imgTaskId && !filmImgBusy[i]) {
+        filmImgBusy[i] = true;
+        try { await filmPollImage(i, apiKey, []); } finally { filmImgBusy[i] = false; }
+      }
+    }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") filmResumeImages(); });
+  window.addEventListener("online", filmResumeImages);
   function filmRemoveImage(i) {
     const s = film.shots[i];
     filmForgetImg(i);
-    Object.assign(s, { imgUrl: null, imgAt: 0, imgLocal: false, imgStatus: "idle", imgNote: "" });
+    Object.assign(s, { imgUrl: null, imgAt: 0, imgLocal: false, imgStatus: "idle", imgNote: "", imgTaskId: null });
     saveFilm();
     refreshFilmShot(i);
   }
@@ -5297,7 +5387,7 @@
     delete snap.id;
     for (let i = 0; i < film.shots.length; i++) {
       const s = film.shots[i], t = snap.shots[i];
-      Object.assign(t, { status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0, imgStatus: "idle", imgNote: "", imgLocal: false });
+      Object.assign(t, { status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0, imgStatus: "idle", imgNote: "", imgLocal: false, imgTaskId: null });
       if (s.imgLocal) {
         try {
           const blob = await idbGet(filmImgKey(i));
@@ -5502,7 +5592,7 @@
       saveFilm();
       filmProgress[i] = "Copie dans l'app…";
       refreshFilmShot(i);
-      await filmSaveClipLocally(i);
+      await filmWithTimeout(filmSaveClipLocally(i), 90000, "copie trop longue").catch(() => {});
       filmProgress[i] = "";
       refreshFilmShot(i);
       return "ok";
@@ -5607,7 +5697,9 @@
     const mk = row.querySelector(".film-img-make");
     mk.disabled = s.imgStatus === "running";
     mk.textContent = (s.imgUrl || s.imgLocal) ? "↻ Refaire l'image" : "🖼️ Créer l'image (Seedream)";
-    row.querySelector(".film-img-del").style.display = (s.imgUrl || s.imgLocal) && s.imgStatus !== "running" ? "" : "none";
+    const idel = row.querySelector(".film-img-del");
+    idel.style.display = (s.imgUrl || s.imgLocal || s.imgStatus === "running") ? "" : "none";
+    idel.textContent = s.imgStatus === "running" ? "✖ Annuler" : "🗑️ Retirer l'image";
     const v = row.querySelector("video");
     if (s.status === "success") {
       filmClipSrc(i).then(src => {
@@ -5683,7 +5775,7 @@
       const idl = document.createElement("button");
       idl.className = "film-img-del";
       idl.textContent = "🗑️ Retirer l'image";
-      idl.addEventListener("click", () => { if (confirm("Retirer l'image du plan " + (i + 1) + " ?")) filmRemoveImage(i); });
+      idl.addEventListener("click", () => { if (film.shots[i].imgStatus === "running" || confirm("Retirer l'image du plan " + (i + 1) + " ?")) filmRemoveImage(i); });
       imgActions.appendChild(imk);
       imgActions.appendChild(idl);
       const ist = document.createElement("div");
@@ -5832,6 +5924,10 @@
     if (!film.refMode) film.refMode = "chars";
     if (!Array.isArray(film.refImages)) film.refImages = [];
     $("filmRefMode").value = film.refMode;
+    $("filmImgQuality").value = film.imgQuality || "high";
+    $("filmImgFormat").value = film.imgFormat || "png";
+    $("filmImgAspect").value = film.imgAspect || "";
+    $("filmImgExtra").value = film.imgExtra || "";
     $("filmLlmInstr").value = (film.llmInstr && film.llmInstr.trim()) ? film.llmInstr : FILM_LLM_INSTR_DEFAULT;
     applyFilmRefMode();
     renderFilmRefImages();
@@ -5972,37 +6068,19 @@
       const n = film.shots.length;
       const lang = film.promptLang === "fr" ? "français" : "English";
       const chars = [];
-      let imgParts = [];
       const warnings = [];
-      for (const name of (film.refMode === "images" ? [] : film.chars)) {
+      for (const name of film.chars) {
         const c = getCharacters().find(x => x.name === name);
-        if (!c) continue;
-        chars.push("- " + c.name + (c.height ? ", " + c.height + " cm" : "") + (c.distinctive ? ", traits distinctifs : " + c.distinctive : ""));
-        try {
-          const refs = await buildCharRefs(c, warnings);
-          refs.slice(0, 2).forEach(r => {
-            imgParts.push({ type: "text", text: "Image de référence du personnage « " + c.name + " » (" + (r.label || "") + ") :" });
-            imgParts.push({ type: "image_url", image_url: { url: r.url } });
-          });
-        } catch (e) { /* the text description is enough */ }
-      }
-      if (film.refMode && film.refMode !== "chars") {
-        for (const r of (film.refImages || [])) {
-          try {
-            const u = await ensureFilmRefUrl(r, apiKey);
-            imgParts.push({ type: "text", text: "Image de référence fournie par l'utilisateur (« " + (r.name || "") + " ») : style, décor, objet, personnage ou situation de départ à respecter :" });
-            imgParts.push({ type: "image_url", image_url: { url: u } });
-          } catch (e) { warnings.push("Référence « " + (r.name || "?") + " » non envoyée."); }
-        }
+        if (c) chars.push("- " + c.name);
       }
       const durs = film.shots.map((s, i) => "plan " + (i + 1) + " : " + s.seconds + " s").join(" ; ");
       const instrTpl = (film.llmInstr && film.llmInstr.trim()) ? film.llmInstr : FILM_LLM_INSTR_DEFAULT;
       const instruction = instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
-        "Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme : {\"bible\":\"...\",\"shots\":[{\"action\":\"...\",\"image\":\"...\"}, ...]} avec exactement " + n + " éléments dans \"shots\" (\"action\" = prompt vidéo du plan, \"image\" = prompt de l'image de départ du plan, \"bible\" = contexte visuel commun).\n\n" +
-        (chars.length ? "Personnages :\n" + chars.join("\n") + "\n\n" : "") +
+        "Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme : {\"bible\":\"...\",\"shots\":[{\"action\":\"...\",\"image\":\"...\"}, ...]} avec exactement " + n + " éléments dans \"shots\" (\"action\" = prompt vidéo du plan, \"image\" = prompt de l'image de départ du plan, \"bible\" = style ou ambiance générale seulement s'ils sont écrits dans le scénario, sinon une chaîne vide).\n\n" +
+        (chars.length ? "Personnages (utilise seulement leurs noms) :\n" + chars.join("\n") + "\n\n" : "") +
         (film.bible.trim() ? "Contexte déjà défini par l'utilisateur (à respecter) : " + film.bible.trim() + "\n\n" : "") +
         "Scénario :\n" + scenario;
-      const parts = [{ type: "text", text: instruction }].concat(imgParts);
+      const parts = [{ type: "text", text: instruction }];
       setFilmLlmStatus("L'IA écrit les plans… (peut prendre jusqu'à une minute)");
       const text = await filmLlmChat(model, parts, apiKey);
       const plan = parseFilmPlan(text, n);
@@ -6027,13 +6105,13 @@
   }
   let filmLlmBusy = false;
   const FILM_LLM_INSTR_DEFAULT =
-    "Tu es un réalisateur et un expert du prompting pour modèles de génération vidéo et image. À partir du scénario ci-dessous, découpe le film en EXACTEMENT {N} plans consécutifs (durées : {DURS}).\n" +
+    "Tu es un scénariste-réalisateur. À partir du scénario ci-dessous, découpe le film en EXACTEMENT {N} plans consécutifs (durées : {DURS}).\n" +
     "Pour chaque plan, écris :\n" +
-    "- \"action\" : le prompt VIDÉO du plan, concret et visuel (ce qui se passe pendant la durée du plan, mouvement des personnages, mouvement de caméra, émotion, ambiance sonore si utile). Ne décris que ce qui tient dans la durée du plan.\n" +
-    "- \"image\" : le prompt IMAGE de la première image du plan (cadrage, personnages, pose, décor, lumière, style), cohérente avec l'action et avec le plan précédent.\n" +
-    "Garde la même identité, les mêmes vêtements, le même décor et le même style d'un plan à l'autre ; si des personnages ou des images de référence sont fournis, respecte leur apparence visible. N'écris pas de texte à l'écran.\n" +
+    "- \"action\" : le prompt VIDÉO du plan : ce qui se passe pendant la durée du plan (actions, déplacements, émotions, dialogues ou sons si le scénario en parle) et le mouvement de caméra. Ne décris que ce qui tient dans la durée du plan.\n" +
+    "- \"image\" : le prompt de la PREMIÈRE IMAGE du plan : uniquement le cadrage, l'angle de caméra, la position et la pose des personnages et l'action figée à cet instant.\n" +
+    "RÈGLES STRICTES : n'invente AUCUN détail visuel. Ne mentionne aucune couleur, aucun vêtement, aucun lieu ou décor, aucune lumière, aucun physique ni accessoire, sauf s'ils sont écrits explicitement dans le scénario (dans ce cas, reprends-les tels quels). L'apparence des personnages, les décors et le style sont gérés ailleurs, par des images de référence : désigne les personnages par leur nom ou par les termes du scénario, sans les décrire. Reste fidèle au scénario, sans ajouter d'événements.\n" +
     "Écris tous les prompts en {LANG}.\n" +
-    "Ajoute aussi \"bible\" : 1 à 3 phrases de contexte visuel commun à tous les plans (style, lumière, ambiance, époque, décor général).";
+    "Ajoute aussi \"bible\" : reprise du style ou de l'ambiance générale SEULEMENT s'ils sont écrits dans le scénario ; sinon une chaîne vide.";
   $("filmLlmInstr").addEventListener("input", () => { film.llmInstr = $("filmLlmInstr").value; saveFilm(); });
   $("filmLlmInstrReset").addEventListener("click", () => { film.llmInstr = ""; $("filmLlmInstr").value = FILM_LLM_INSTR_DEFAULT; saveFilm(); });
   $("filmScenario").addEventListener("input", () => { film.scenario = $("filmScenario").value; saveFilm(); });
@@ -6045,6 +6123,10 @@
   });
   $("filmLlmCustom").addEventListener("input", () => { film.llmCustom = $("filmLlmCustom").value; saveFilm(); });
   $("filmLlmBtn").addEventListener("click", filmGeneratePlans);
+  $("filmImgQuality").addEventListener("change", () => { film.imgQuality = $("filmImgQuality").value; saveFilm(); });
+  $("filmImgFormat").addEventListener("change", () => { film.imgFormat = $("filmImgFormat").value; saveFilm(); });
+  $("filmImgAspect").addEventListener("change", () => { film.imgAspect = $("filmImgAspect").value; saveFilm(); });
+  $("filmImgExtra").addEventListener("input", () => { film.imgExtra = $("filmImgExtra").value; saveFilm(); });
   $("filmRefMode").addEventListener("change", () => { film.refMode = $("filmRefMode").value; saveFilm(); applyFilmRefMode(); });
   $("filmRefFile").addEventListener("change", async () => {
     const files = Array.from($("filmRefFile").files || []);
@@ -6094,6 +6176,7 @@
   // A shot left "running" when the app was closed: pick it back up automatically.
   setTimeout(() => {
     if (film.shots.some(s => s.status === "running" && s.taskId)) runFilm(true);
+    filmResumeImages();
   }, 2500);
 
   // init
