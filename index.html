@@ -788,7 +788,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v100</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v102</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1178,8 +1178,7 @@
       <select id="filmLlmModel">
         <option value="gemini-3.1-pro" selected>Gemini 3.1 Pro</option>
         <option value="gemini-3-pro">Gemini 3 Pro</option>
-        <option value="grok-4-7">Grok 4.7 (ID à vérifier)</option>
-        <option value="kimi-k3">Kimi K3 (ID à vérifier)</option>
+        <option value="grok-4-7">Grok 4.7 (format non confirmé)</option>
         <option value="custom">Autre ID ou adresse complète</option>
       </select>
     </div>
@@ -5593,9 +5592,9 @@
     const row = document.getElementById("filmShot_" + i);
     if (!row) return;
     const s = film.shots[i];
-    const st = row.querySelector(".film-shot-status");
+    const st = row.querySelector(".film-run-status");
     st.textContent = filmShotLabel(i) + (s.note ? "\n" + s.note : "");
-    st.className = "film-shot-status" + (s.status === "fail" ? " err" : s.status === "success" ? " ok" : "");
+    st.className = "film-shot-status film-run-status" + (s.status === "fail" ? " err" : s.status === "success" ? " ok" : "");
     const locked = s.status === "running";
     row.querySelector(".film-prompt").disabled = locked;
     row.querySelector(".film-sec").disabled = locked;
@@ -5695,7 +5694,7 @@
       im.addEventListener("click", () => { if (im.src) openLightbox(im.src); });
 
       const st = document.createElement("div");
-      st.className = "film-shot-status";
+      st.className = "film-shot-status film-run-status";
 
       const v = document.createElement("video");
       v.controls = true;
@@ -5909,19 +5908,33 @@
     const el = $("filmLlmStatus");
     el.textContent = msg;
     el.style.color = kind === "err" ? "var(--err)" : kind === "ok" ? "var(--ok)" : "";
+    try { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignore */ }
   }
   async function filmLlmChat(model, parts, apiKey) {
-    const res = await fetchWithTimeout(/^https:\/\//.test(model) ? model : "https://api.kie.ai/" + encodeURIComponent(model) + "/v1/chat/completions", {
+    // Grok models use the OpenAI "Responses" format on a shared address; the others use /<model>/v1/chat/completions.
+    const isResp = !/^https:\/\//.test(model) && /^grok/i.test(model);
+    const url = /^https:\/\//.test(model) ? model : isResp ? "https://api.kie.ai/grok/v1/responses" : "https://api.kie.ai/" + encodeURIComponent(model) + "/v1/chat/completions";
+    const payload = isResp
+      ? { model: model, input: [{ role: "user", content: parts.map(p => p.type === "text" ? { type: "input_text", text: p.text } : { type: "input_image", image_url: p.image_url.url }) }], stream: false }
+      : { messages: [{ role: "user", content: parts }], stream: false, include_thoughts: false, reasoning_effort: "low" };
+    const res = await fetchWithTimeout(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey },
-      body: JSON.stringify({ messages: [{ role: "user", content: parts }], stream: false, include_thoughts: false, reasoning_effort: "low" })
+      body: JSON.stringify(payload)
     }, 180000);
     const raw = await res.text();
     let data;
-    try { data = JSON.parse(raw); } catch (e) { throw new Error("réponse illisible (HTTP " + res.status + ")"); }
+    try { data = JSON.parse(raw); } catch (e) { throw new Error("réponse illisible (HTTP " + res.status + ") : " + raw.slice(0, 160)); }
     if (data && data.code && data.code !== 200) throw new Error(data.msg || ("erreur " + data.code));
-    const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-    if (!text) throw new Error((data && (data.msg || (data.error && data.error.message))) || "réponse vide");
+    let text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!text && data) {
+      if (typeof data.output_text === "string") text = data.output_text;
+      else {
+        const out = Array.isArray(data.output) ? data.output : (data.response && Array.isArray(data.response.output) ? data.response.output : []);
+        text = out.map(o => Array.isArray(o.content) ? o.content.map(c => c.text || "").join("") : (typeof o.content === "string" ? o.content : "")).join("");
+      }
+    }
+    if (!text) throw new Error((data && (data.msg || (data.error && (data.error.message || data.error)))) || ("réponse vide : " + raw.slice(0, 160)));
     return typeof text === "string" ? text : JSON.stringify(text);
   }
   function parseFilmPlan(text, n) {
@@ -5952,6 +5965,8 @@
     filmLlmBusy = true;
     const btn = $("filmLlmBtn");
     btn.disabled = true;
+    const btnLabel = btn.textContent;
+    btn.textContent = "⏳ L'IA écrit les plans…";
     try {
       setFilmLlmStatus("Préparation…");
       const n = film.shots.length;
@@ -6007,6 +6022,7 @@
     } finally {
       filmLlmBusy = false;
       btn.disabled = false;
+      btn.textContent = btnLabel;
     }
   }
   let filmLlmBusy = false;
@@ -6028,6 +6044,7 @@
     saveFilm();
   });
   $("filmLlmCustom").addEventListener("input", () => { film.llmCustom = $("filmLlmCustom").value; saveFilm(); });
+  $("filmLlmBtn").addEventListener("click", filmGeneratePlans);
   $("filmRefMode").addEventListener("change", () => { film.refMode = $("filmRefMode").value; saveFilm(); applyFilmRefMode(); });
   $("filmRefFile").addEventListener("change", async () => {
     const files = Array.from($("filmRefFile").files || []);
