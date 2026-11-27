@@ -157,9 +157,12 @@
     display: flex;
     gap: 6px;
     margin-bottom: 14px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .tab-btn {
-    flex: 1;
+    flex: 1 0 auto;
+    white-space: nowrap;
     background: var(--panel);
     border: 1px solid var(--border);
     color: var(--text-dim);
@@ -169,6 +172,38 @@
     font-weight: 700;
     line-height: 1.2;
   }
+  .film-shot {
+    margin-bottom: 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+  }
+  .film-shot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-weight: 700;
+  }
+  .film-shot-head input { width: 72px; }
+  .film-shot textarea { min-height: 70px; }
+  .film-shot video {
+    width: 100%;
+    border-radius: 8px;
+    margin-top: 8px;
+    background: #0e0d0a;
+    display: none;
+  }
+  .film-shot-status {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-top: 6px;
+    white-space: pre-wrap;
+  }
+  .film-shot-status.err { color: var(--err); }
+  .film-shot-status.ok { color: var(--ok); }
   .tab-btn.active {
     background: var(--accent);
     color: #0d1220;
@@ -753,7 +788,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v95</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v97</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -784,6 +819,7 @@
   <button type="button" class="tab-btn" id="tabBtnVideo">Image→Vidéo</button>
   <button type="button" class="tab-btn" id="tabBtnCharacters">Personnages</button>
   <button type="button" class="tab-btn" id="tabBtnPose">🦴 Pose</button>
+  <button type="button" class="tab-btn" id="tabBtnFilm">🎞️ Film</button>
 </div>
 
 <div id="tabTxt2Img" class="tab-panel" style="display:none;">
@@ -1011,6 +1047,124 @@
   <div id="historyListGen"></div>
   <div class="empty-hint" id="historyEmptyHintGen">Aucune génération pour l'instant.</div>
 </section>
+</div>
+
+<div id="tabFilm" class="tab-panel" style="display:none;">
+
+<section id="filmSection">
+  <h2>🎞️ Film long</h2>
+  <div class="empty-hint" style="margin-bottom:10px;">Un clip dure 30 s au maximum. Pour un film plus long, indique la durée totale et le nombre de plans : chaque plan reçoit le même contexte, les mêmes personnages et, si tu l'actives, la dernière image du plan précédent pour garder la continuité.</div>
+
+  <h2 style="margin-top:0;">Storyboards sauvegardés</h2>
+  <div class="prompt-chips" id="filmSbChips"></div>
+  <div class="empty-hint" id="filmSbEmpty">Aucun storyboard sauvegardé pour l'instant.</div>
+  <div class="save-prompt-row" style="margin-bottom:14px;">
+    <input type="text" id="filmSbName" placeholder="Nom du storyboard à sauvegarder">
+    <button type="button" id="filmSbSaveBtn">Sauver</button>
+  </div>
+
+  <label class="field-label">Modèle</label>
+  <select id="filmModel">
+    <option value="wan/3-0-video" selected>Wan 3.0 — tout-en-un (ID à vérifier)</option>
+    <option value="wan/2-7-image-to-video">Wan 2.7 — Image vers vidéo (confirmé)</option>
+    <option value="wan/2-7-text-to-video">Wan 2.7 — Texte vers vidéo (confirmé)</option>
+    <option value="custom">Autre / ID personnalisé</option>
+  </select>
+  <div id="filmModelCustomWrap" style="display:none; margin-top:8px;">
+    <input type="text" id="filmModelCustom" placeholder="ID du modèle, ex : wan/3-0-video">
+  </div>
+
+  <div class="row" style="margin-top:12px;">
+    <div>
+      <label class="field-label">Durée totale (s)</label>
+      <input type="number" id="filmTotal" value="60" min="2" max="1800" step="1">
+    </div>
+    <div>
+      <label class="field-label">Nombre de plans</label>
+      <input type="number" id="filmShotCount" value="2" min="1" max="30" step="1">
+    </div>
+  </div>
+  <div class="empty-hint" id="filmSplitInfo" style="margin-top:8px;"></div>
+  <button type="button" class="pick-btn" id="filmSplitBtn" style="margin-top:8px;">↻ Répartir la durée également</button>
+
+  <div class="row" style="margin-top:12px;">
+    <div>
+      <label class="field-label">Résolution</label>
+      <select id="filmResolution">
+        <option value="480P">480P</option>
+        <option value="720P" selected>720P</option>
+        <option value="1080P">1080P</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label">Format</label>
+      <select id="filmAspect">
+        <option value="adaptive">Adaptatif</option>
+        <option value="16:9" selected>16:9</option>
+        <option value="9:16">9:16</option>
+        <option value="1:1">1:1</option>
+        <option value="4:3">4:3</option>
+        <option value="3:4">3:4</option>
+      </select>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px;">
+    <div>
+      <label class="field-label">Audio généré</label>
+      <select id="filmAudio">
+        <option value="true" selected>Activé</option>
+        <option value="false">Désactivé</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label">Filtre NSFW</label>
+      <select id="filmNsfw">
+        <option value="true" selected>Activé</option>
+        <option value="false">Désactivé</option>
+      </select>
+    </div>
+  </div>
+
+  <label class="field-label" style="margin-top:14px;">Personnages (références envoyées à chaque plan, 4 max)</label>
+  <div id="filmCharList"></div>
+  <label class="field-label">Cohérence du personnage</label>
+  <label class="field-label" style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text); margin-bottom:6px;">
+    <input type="checkbox" id="filmConsistencyFace" checked style="width:auto;"> Visage
+  </label>
+  <label class="field-label" style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text); margin-bottom:6px;">
+    <input type="checkbox" id="filmConsistencyBody" checked style="width:auto;"> Corps
+  </label>
+  <label class="field-label" style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text); margin-bottom:12px;">
+    <input type="checkbox" id="filmConsistencyHair" checked style="width:auto;"> Cheveux
+  </label>
+
+  <label class="field-label">Contexte commun à tous les plans (style, décor, lumière, ambiance)</label>
+  <textarea id="filmBible" placeholder="Ex : film photoréaliste, tourné de nuit dans une rue pluvieuse de Tokyo, néons rouges et bleus, ambiance tendue, caméra à l'épaule"></textarea>
+
+  <label class="field-label" style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text); margin:12px 0 4px;">
+    <input type="checkbox" id="filmChain" checked style="width:auto;">
+    Continuité : chaque plan démarre depuis la dernière image du précédent
+  </label>
+  <div class="empty-hint" style="margin-bottom:12px;">Activé, les plans sont générés l'un après l'autre (plus long, mais plus cohérent). Désactivé, ils sont tous lancés en même temps. Si la capture d'image est bloquée par le serveur vidéo, le plan est généré sans elle et l'app te le signale.</div>
+
+  <label class="field-label">Plans</label>
+  <button type="button" class="pick-btn" id="filmImgAllBtn" style="margin-bottom:10px;">🖼️ Créer les images manquantes (Seedream)</button>
+  <div class="empty-hint" style="margin-bottom:10px;">Chaque plan peut avoir une image de départ créée avec Seedream (avec tes personnages comme références). Elle remplace alors la dernière image du plan précédent.</div>
+  <div id="filmShots"></div>
+
+  <button class="generate-btn" id="filmGenerateBtn" style="margin-top:4px;">Générer / reprendre</button>
+  <div id="filmStatus"></div>
+  <button type="button" class="pick-btn" id="filmNewBtn" style="margin-top:10px;">🗑️ Nouveau film</button>
+</section>
+
+<section>
+  <h2>Lecture du film</h2>
+  <video id="filmPlayer" controls playsinline style="width:100%; border-radius:10px; border:1px solid var(--border); background:#0e0d0a;"></video>
+  <div class="empty-hint" id="filmPlayInfo" style="margin-top:8px;"></div>
+  <button type="button" class="pick-btn" id="filmPlayAllBtn" style="margin-top:8px;">▶ Lecture enchaînée</button>
+  <div class="empty-hint" style="margin-top:8px;">Les plans sont lus l'un après l'autre. Pour obtenir un seul fichier, télécharge chaque plan puis assemble-les dans un éditeur vidéo.</div>
+</section>
+
 </div>
 
 <div id="tabVideo" class="tab-panel" style="display:none;">
@@ -4664,18 +4818,857 @@
     $("tabVideo").style.display = tab === "video" ? "block" : "none";
     $("tabCharacters").style.display = tab === "characters" ? "block" : "none";
     $("tabPose").style.display = tab === "pose" ? "block" : "none";
+    $("tabFilm").style.display = tab === "film" ? "block" : "none";
     $("tabBtnTxt2Img").classList.toggle("active", tab === "txt2img");
     $("tabBtnGeneration").classList.toggle("active", tab === "generation");
     $("tabBtnVideo").classList.toggle("active", tab === "video");
     $("tabBtnCharacters").classList.toggle("active", tab === "characters");
     $("tabBtnPose").classList.toggle("active", tab === "pose");
+    $("tabBtnFilm").classList.toggle("active", tab === "film");
     if (tab === "pose") initPoseEditor();
+    if (tab === "film") renderFilmChars();
   }
   $("tabBtnTxt2Img").addEventListener("click", () => switchTab("txt2img"));
   $("tabBtnGeneration").addEventListener("click", () => switchTab("generation"));
   $("tabBtnVideo").addEventListener("click", () => switchTab("video"));
   $("tabBtnCharacters").addEventListener("click", () => switchTab("characters"));
   $("tabBtnPose").addEventListener("click", () => switchTab("pose"));
+  $("tabBtnFilm").addEventListener("click", () => switchTab("film"));
+
+  // ---------- Film long : plusieurs plans Wan enchaînés ----------
+  const STORAGE_FILM = "seedream_film";
+  const FILM_MAX_CLIP = 30;
+  const FILM_MIN_CLIP = 2;
+  const FILM_MAX_CHARS = 4;
+  const filmProgress = {};
+
+  function newFilmShot(seconds) {
+    return { prompt: "", seconds: seconds || 10, status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0, imgPrompt: "", imgUrl: null, imgAt: 0, imgLocal: false, imgStatus: "idle", imgNote: "" };
+  }
+  // Splits `total` seconds into `n` clips of 2-30 s each (as even as possible).
+  function splitDurations(total, n) {
+    n = Math.max(1, n);
+    const base = Math.floor(total / n);
+    const extra = total - base * n;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push(Math.min(FILM_MAX_CLIP, Math.max(FILM_MIN_CLIP, base + (i < extra ? 1 : 0))));
+    }
+    return out;
+  }
+  function newFilm() {
+    return {
+      id: "film" + Date.now(), total: 60, shotCount: 2,
+      model: "wan/3-0-video", customModel: "", resolution: "720P", aspect: "16:9", audio: "true", nsfw: "true",
+      chars: [], cFace: true, cBody: true, cHair: true, bible: "", chain: true,
+      shots: splitDurations(60, 2).map(newFilmShot)
+    };
+  }
+  function loadFilm() {
+    try {
+      const f = JSON.parse(localStorage.getItem(STORAGE_FILM) || "null");
+      if (f && Array.isArray(f.shots) && f.shots.length) { f.shots.forEach(s => { if (s.imgStatus === "running") s.imgStatus = "idle"; }); return f; }
+    } catch (e) { /* ignore */ }
+    return newFilm();
+  }
+  let film = loadFilm();
+  let filmRunning = false;
+  function saveFilm() {
+    try { localStorage.setItem(STORAGE_FILM, JSON.stringify(film)); } catch (e) { /* ignore */ }
+  }
+  function setFilmStatus(msg, kind) {
+    const el = $("filmStatus");
+    el.textContent = msg;
+    el.className = kind || "";
+  }
+
+  // --- clips kept inside the app (kie.ai links expire) ---
+  function filmClipKey(i) { return "film:" + film.id + ":" + i; }
+  const filmClipUrls = new Map();
+  async function filmClipSrc(i) {
+    const s = film.shots[i];
+    if (s.local) {
+      const key = filmClipKey(i);
+      if (filmClipUrls.has(key)) return filmClipUrls.get(key);
+      try {
+        const blob = await idbGet(key);
+        if (blob) {
+          const u = URL.createObjectURL(blob);
+          filmClipUrls.set(key, u);
+          return u;
+        }
+      } catch (e) { /* fall back to the remote link */ }
+    }
+    return s.resultUrl;
+  }
+  function filmForgetClip(i) {
+    const key = filmClipKey(i);
+    if (filmClipUrls.has(key)) { URL.revokeObjectURL(filmClipUrls.get(key)); filmClipUrls.delete(key); }
+    idbDelete(key).catch(() => {});
+  }
+  async function filmSaveClipLocally(i) {
+    const s = film.shots[i];
+    try {
+      const res = await fetch(s.resultUrl, { referrerPolicy: "no-referrer" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      let blob = await res.blob();
+      if (blob.size < 1000) throw new Error("fichier vide");
+      if (!blob.type || blob.type.indexOf("video/") !== 0) blob = new Blob([blob], { type: "video/mp4" });
+      await idbPut(filmClipKey(i), blob);
+      s.local = true;
+      saveFilm();
+      return true;
+    } catch (e) {
+      s.local = false;
+      return false;
+    }
+  }
+
+  // --- plan reference images (made with Seedream, kept inside the app) ---
+  function filmImgKey(i) { return "filmimg:" + film.id + ":" + i; }
+  const filmImgUrls = new Map();
+  function filmRevokeImg(i) {
+    const key = filmImgKey(i);
+    if (filmImgUrls.has(key)) { URL.revokeObjectURL(filmImgUrls.get(key)); filmImgUrls.delete(key); }
+  }
+  function filmForgetImg(i) {
+    filmRevokeImg(i);
+    idbDelete(filmImgKey(i)).catch(() => {});
+  }
+  async function filmImgSrc(i) {
+    const s = film.shots[i];
+    if (s.imgLocal) {
+      const key = filmImgKey(i);
+      if (filmImgUrls.has(key)) return filmImgUrls.get(key);
+      try {
+        const blob = await idbGet(key);
+        if (blob) { const u = URL.createObjectURL(blob); filmImgUrls.set(key, u); return u; }
+      } catch (e) { /* fall back to the remote link */ }
+    }
+    return s.imgUrl || null;
+  }
+  async function filmSaveImgLocally(i) {
+    const s = film.shots[i];
+    try {
+      const res = await fetch(s.imgUrl, { referrerPolicy: "no-referrer" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const blob = await res.blob();
+      if (blob.size < 500) throw new Error("fichier vide");
+      await idbPut(filmImgKey(i), blob);
+      s.imgLocal = true;
+      saveFilm();
+      return true;
+    } catch (e) { s.imgLocal = false; return false; }
+  }
+  // Fresh link for the plan image (re-uploads the local copy when the old link is too old).
+  async function ensureFilmShotImageUrl(i, apiKey) {
+    const s = film.shots[i];
+    if (!s.imgUrl && !s.imgLocal) return null;
+    if (s.imgUrl && Date.now() - (s.imgAt || 0) < 2 * 24 * 3600 * 1000) return s.imgUrl;
+    if (s.imgLocal) {
+      try {
+        const blob = await idbGet(filmImgKey(i));
+        if (blob) {
+          const url = await uploadDataUrl(await blobToJpegDataUrl(blob), apiKey, "film-plan");
+          s.imgUrl = url; s.imgAt = Date.now(); saveFilm();
+          return url;
+        }
+      } catch (e) { /* use the original link below */ }
+    }
+    return s.imgUrl || null;
+  }
+  const filmImgBusy = {};
+  async function filmMakeImage(i) {
+    const s = film.shots[i];
+    if (filmImgBusy[i]) return false;
+    const apiKey = $("apiKey").value.trim();
+    if (!apiKey) { setFilmStatus("Entre ta clé API.", "err"); return false; }
+    const text = (s.imgPrompt || "").trim() || s.prompt.trim();
+    if (!text) { setFilmStatus("Décris l'image ou l'action du plan " + (i + 1) + " d'abord.", "err"); return false; }
+    filmImgBusy[i] = true;
+    s.imgStatus = "running"; s.imgNote = "Préparation…";
+    refreshFilmShot(i);
+    try {
+      let refs = [];
+      const warnings = [];
+      for (const name of film.chars) {
+        const c = getCharacters().find(x => x.name === name);
+        if (c) refs = refs.concat(await buildCharRefs(c, warnings));
+      }
+      refs = refs.slice(0, 6);
+      if (i > 0 && film.chain !== false && (film.shots[i - 1].imgUrl || film.shots[i - 1].imgLocal)) {
+        try {
+          const u = await ensureFilmShotImageUrl(i - 1, apiKey);
+          if (u) refs.push({ url: u, label: "Image du plan " + i, kind: "image du plan précédent : même décor, même lumière, même style visuel, mêmes vêtements" });
+        } catch (e) { /* optional */ }
+      }
+      const lines = refs.map((r, k) => r.kind ? ("Image " + (k + 1) + " : " + r.kind + (r.label ? " (" + r.label + ")" : "") + ".") : null).filter(Boolean);
+      const refText = lines.length ? "Images de référence fournies :\n" + lines.join("\n") : "";
+      const bible = film.bible.trim() ? "Contexte du film : " + film.bible.trim() : "";
+      const cons = film.chars.length ? buildConsistencyText("filmConsistencyFace", "filmConsistencyBody", "filmConsistencyHair") : "";
+      const prompt = [refText, bible, "Image fixe cinématographique : premier cadre du plan " + (i + 1) + ". " + text, cons].filter(Boolean).join("\n\n");
+      const aspect = film.aspect === "adaptive" ? "16:9" : film.aspect;
+      const nsfw = film.nsfw === "true";
+      const body = refs.length
+        ? buildI2IBody("seedream", prompt, refs.map(r => r.url), aspect, "high", "png", nsfw)
+        : buildT2IBody("seedream", prompt, aspect, "high", "png", nsfw, { basic: "1K", high: "2K" });
+      s.imgNote = "Envoi…"; refreshFilmShot(i);
+      const taskId = await filmCreateTask(body, apiKey);
+      const url = await pollTask(taskId, apiKey, msg => { s.imgNote = msg; refreshFilmShot(i); }, 150);
+      filmRevokeImg(i);
+      s.imgUrl = url; s.imgAt = Date.now(); s.imgLocal = false; s.imgStatus = "success";
+      s.imgNote = warnings.length ? "⚠ " + warnings.join(" ") : "";
+      saveFilm();
+      await filmSaveImgLocally(i);
+      refreshFilmShot(i);
+      return true;
+    } catch (err) {
+      s.imgStatus = "idle";
+      s.imgNote = (err.message === "NETWORK_LOST" || err.message === "TIMEOUT") ? "Connexion perdue ou délai dépassé : l'image n'a pas pu être récupérée, réessaie." : "❌ Échec : " + (err.message || "inconnu");
+      saveFilm();
+      refreshFilmShot(i);
+      return false;
+    } finally {
+      filmImgBusy[i] = false;
+    }
+  }
+  function filmRemoveImage(i) {
+    const s = film.shots[i];
+    filmForgetImg(i);
+    Object.assign(s, { imgUrl: null, imgAt: 0, imgLocal: false, imgStatus: "idle", imgNote: "" });
+    saveFilm();
+    refreshFilmShot(i);
+  }
+
+  // --- saved storyboards (plans, settings, characters and plan images; not the videos) ---
+  const STORAGE_STORYBOARDS = "seedream_storyboards";
+  function getStoryboards() {
+    try { const l = JSON.parse(localStorage.getItem(STORAGE_STORYBOARDS) || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+  }
+  function setStoryboards(l) {
+    try { localStorage.setItem(STORAGE_STORYBOARDS, JSON.stringify(l)); return true; } catch (e) { return false; }
+  }
+  async function saveStoryboard(name) {
+    const id = "sb" + Date.now();
+    const snap = JSON.parse(JSON.stringify(film));
+    delete snap.id;
+    for (let i = 0; i < film.shots.length; i++) {
+      const s = film.shots[i], t = snap.shots[i];
+      Object.assign(t, { status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0, imgStatus: "idle", imgNote: "", imgLocal: false });
+      if (s.imgLocal) {
+        try {
+          const blob = await idbGet(filmImgKey(i));
+          if (blob) { await idbPut("sbimg:" + id + ":" + i, blob); t.imgLocal = true; }
+        } catch (e) { /* the link is kept as a fallback */ }
+      }
+    }
+    const list = getStoryboards();
+    list.push({ id: id, name: name, savedAt: Date.now(), film: snap });
+    if (!setStoryboards(list)) {
+      for (let i = 0; i < film.shots.length; i++) idbDelete("sbimg:" + id + ":" + i).catch(() => {});
+      return false;
+    }
+    return true;
+  }
+  async function loadStoryboard(id) {
+    const sb = getStoryboards().find(x => x.id === id);
+    if (!sb) return false;
+    film.shots.forEach((s, i) => { filmForgetClip(i); filmForgetImg(i); });
+    const f = JSON.parse(JSON.stringify(sb.film));
+    f.id = "film" + Date.now();
+    film = f;
+    for (let i = 0; i < film.shots.length; i++) {
+      const s = film.shots[i];
+      if (s.imgLocal) {
+        try {
+          const blob = await idbGet("sbimg:" + id + ":" + i);
+          if (blob) await idbPut(filmImgKey(i), blob); else s.imgLocal = false;
+        } catch (e) { s.imgLocal = false; }
+      }
+    }
+    saveFilm();
+    $("filmPlayer").removeAttribute("src");
+    $("filmPlayInfo").textContent = "";
+    applyFilmToControls();
+    return true;
+  }
+  function deleteStoryboard(id) {
+    const list = getStoryboards();
+    const k = list.findIndex(x => x.id === id);
+    if (k < 0) return;
+    const n = list[k].film.shots.length;
+    for (let i = 0; i < n; i++) idbDelete("sbimg:" + id + ":" + i).catch(() => {});
+    list.splice(k, 1);
+    setStoryboards(list);
+  }
+  function renderStoryboards() {
+    const wrap = $("filmSbChips");
+    wrap.innerHTML = "";
+    const list = getStoryboards();
+    $("filmSbEmpty").style.display = list.length ? "none" : "block";
+    list.forEach(sb => {
+      const chip = document.createElement("div");
+      chip.className = "chip";
+      const useBtn = document.createElement("button");
+      useBtn.className = "use";
+      useBtn.textContent = sb.name;
+      const secs = sb.film.shots.reduce((a, s) => a + s.seconds, 0);
+      useBtn.title = sb.film.shots.length + " plan(s), " + secs + " s";
+      useBtn.addEventListener("click", async () => {
+        if (filmRunning) { setFilmStatus("Attends la fin de la génération en cours.", "err"); return; }
+        const hasWork = film.shots.some(s => s.prompt.trim() || s.status !== "idle" || s.imgUrl);
+        if (hasWork && !confirm("Charger « " + sb.name + " » ? Le film en cours (plans, vidéos et images) sera remplacé. Pense à le sauvegarder avant si besoin.")) return;
+        const ok = await loadStoryboard(sb.id);
+        setFilmStatus(ok ? "Storyboard « " + sb.name + " » chargé : " + film.shots.length + " plan(s). Les vidéos sont à générer." : "Storyboard introuvable.", ok ? "ok" : "err");
+      });
+      const delBtn = document.createElement("button");
+      delBtn.className = "del";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", () => {
+        if (!confirm("Supprimer le storyboard « " + sb.name + " » ?")) return;
+        deleteStoryboard(sb.id);
+        renderStoryboards();
+      });
+      chip.appendChild(useBtn);
+      chip.appendChild(delBtn);
+      wrap.appendChild(chip);
+    });
+  }
+
+  // --- last frame of a finished clip, used to start the next one ---
+  function filmWithTimeout(promise, ms, msg) {
+    return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+  }
+  async function filmCaptureLastFrame(i) {
+    const src = await filmClipSrc(i);
+    if (!src) throw new Error("vidéo introuvable");
+    const v = document.createElement("video");
+    v.crossOrigin = "anonymous";
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.src = src;
+    await filmWithTimeout(new Promise((res, rej) => {
+      v.onloadedmetadata = res;
+      v.onerror = () => rej(new Error("vidéo illisible ou bloquée par le serveur"));
+    }), 30000, "chargement de la vidéo trop long");
+    const t = (isFinite(v.duration) && v.duration > 0.3) ? v.duration - 0.1 : 0.01;
+    await filmWithTimeout(new Promise((res, rej) => {
+      v.onseeked = res;
+      v.onerror = () => rej(new Error("positionnement impossible"));
+      v.currentTime = t;
+    }), 30000, "positionnement trop long");
+    const scale = Math.min(1, 1280 / Math.max(v.videoWidth || 1, v.videoHeight || 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round((v.videoWidth || 640) * scale));
+    canvas.height = Math.max(1, Math.round((v.videoHeight || 360) * scale));
+    canvas.getContext("2d").drawImage(v, 0, 0, canvas.width, canvas.height);
+    try {
+      return canvas.toDataURL("image/jpeg", 0.88);
+    } catch (e) {
+      throw new Error("le serveur vidéo interdit la capture d'image");
+    }
+  }
+  async function ensureFilmLastFrame(i, apiKey) {
+    const s = film.shots[i];
+    if (s.lastFrameUrl && Date.now() - s.lastFrameAt < 2 * 24 * 3600 * 1000) return s.lastFrameUrl;
+    const dataUrl = await filmCaptureLastFrame(i);
+    const url = await uploadDataUrl(dataUrl, apiKey, "film-lastframe");
+    s.lastFrameUrl = url;
+    s.lastFrameAt = Date.now();
+    saveFilm();
+    return url;
+  }
+
+  // --- one shot ---
+  async function filmCreateTask(body, apiKey) {
+    const res = await fetch("https://api.kie.ai/api/v1/jobs/createTask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (data.code !== 200) throw new Error(data.msg || "Échec de la création de la tâche");
+    return data.data.taskId;
+  }
+  // Returns "ok", "fail" or "pending" (lost connection / timeout — may still be running).
+  async function filmRunShot(i, refs, apiKey, model) {
+    const s = film.shots[i];
+    try {
+      if (!(s.status === "running" && s.taskId)) {
+        let refList = refs.slice();
+        let note = "";
+        let planImg = null;
+        if (s.imgUrl || s.imgLocal) {
+          filmProgress[i] = "Préparation de l'image du plan…";
+          refreshFilmShot(i);
+          try { planImg = await ensureFilmShotImageUrl(i, apiKey); } catch (e) { planImg = null; }
+        }
+        if (planImg) {
+          refList.push({
+            url: planImg, label: "Image de départ du plan " + (i + 1),
+            kind: "image de départ de ce plan : le plan commence exactement sur cette image (même cadrage, mêmes personnages, même décor, même lumière) puis l'action démarre"
+          });
+          if (film.chain && i > 0) note = "Image du plan utilisée à la place de la dernière image du plan précédent.";
+        } else if (film.chain && i > 0) {
+          if (film.shots[i - 1].status === "success") {
+            filmProgress[i] = "Capture de la dernière image du plan " + i + "…";
+            refreshFilmShot(i);
+            try {
+              const url = await ensureFilmLastFrame(i - 1, apiKey);
+              refList.push({
+                url: url, label: "Dernière image du plan " + i,
+                kind: "dernière image du plan précédent : ce plan reprend exactement la situation de cette image (même position des personnages, même décor, même lumière, mêmes vêtements) et la prolonge"
+              });
+            } catch (e) {
+              note = "⚠ Continuité par image indisponible (" + e.message + ") : plan généré avec les seules références de personnage.";
+            }
+          } else {
+            note = "⚠ Le plan précédent n'est pas terminé : pas de continuité par image pour ce plan.";
+          }
+        }
+        refList = refList.slice(0, MAX_VIDEO_REFERENCE_IMAGES);
+        const lines = refList.map((r, k) => r.kind ? ("Image " + (k + 1) + " : " + r.kind + (r.label ? " (" + r.label + ")" : "") + ".") : null).filter(Boolean);
+        const refText = lines.length ? "Images de référence fournies :\n" + lines.join("\n") + "\nUtilise les planches de personnage comme référence fidèle des mêmes personnages (identité, visage, corps) dans tous les plans du film." : "";
+        const bibleText = film.bible.trim() ? "Contexte commun à tous les plans du film : " + film.bible.trim() : "";
+        const shotText = "Ceci est le plan " + (i + 1) + " sur " + film.shots.length + " d'un même film continu. Garde exactement le même style visuel, les mêmes personnages, les mêmes vêtements, le même décor et la même lumière que dans les autres plans.\nAction de ce plan : " + s.prompt.trim();
+        const consText = film.chars.length ? buildConsistencyText("filmConsistencyFace", "filmConsistencyBody", "filmConsistencyHair") : "";
+        const finalPrompt = [refText, bibleText, shotText, consText].filter(Boolean).join("\n\n");
+        const body = buildVideoBody(model, finalPrompt, refList.map(r => r.url), String(s.seconds), film.resolution, film.aspect, film.audio === "true", film.nsfw === "true");
+        filmProgress[i] = "Envoi du plan…";
+        refreshFilmShot(i);
+        s.taskId = await filmCreateTask(body, apiKey);
+        s.status = "running";
+        s.failReason = "";
+        s.note = note;
+        saveFilm();
+        refreshFilmShot(i);
+      }
+      const resultUrl = await pollTask(s.taskId, apiKey, msg => { filmProgress[i] = msg; refreshFilmShot(i); }, 450);
+      s.resultUrl = resultUrl;
+      s.status = "success";
+      s.lastFrameUrl = null;
+      saveFilm();
+      filmProgress[i] = "Copie dans l'app…";
+      refreshFilmShot(i);
+      await filmSaveClipLocally(i);
+      filmProgress[i] = "";
+      refreshFilmShot(i);
+      return "ok";
+    } catch (err) {
+      filmProgress[i] = "";
+      if (err.message === "NETWORK_LOST" || err.message === "TIMEOUT") {
+        s.note = "Connexion perdue ou délai dépassé : le plan peut encore tourner chez kie.ai. Appuie sur « Générer / reprendre » pour le récupérer.";
+        saveFilm();
+        refreshFilmShot(i);
+        return "pending";
+      }
+      s.status = "fail";
+      s.failReason = err.message || "erreur inconnue";
+      s.taskId = null;
+      saveFilm();
+      refreshFilmShot(i);
+      return "fail";
+    }
+  }
+
+  async function runFilm(resumeOnly) {
+    if (filmRunning) return;
+    const apiKey = $("apiKey").value.trim();
+    if (!apiKey) { if (!resumeOnly) setFilmStatus("Entre ta clé API.", "err"); return; }
+    const model = film.model === "custom" ? (film.customModel || "").trim() : film.model;
+    if (!model) { setFilmStatus("Indique l'ID du modèle vidéo.", "err"); return; }
+    const isRunning = i => film.shots[i].status === "running" && film.shots[i].taskId;
+    let todo = film.shots.map((s, i) => i).filter(i => film.shots[i].status !== "success");
+    if (resumeOnly) todo = todo.filter(isRunning);
+    if (!todo.length) { if (!resumeOnly) setFilmStatus("Tous les plans sont déjà générés.", "ok"); return; }
+    const empty = todo.filter(i => !isRunning(i) && !film.shots[i].prompt.trim());
+    if (empty.length) { setFilmStatus("Décris l'action du plan " + (empty[0] + 1) + " avant de lancer.", "err"); return; }
+    if (!resumeOnly && !todo.every(isRunning)) {
+      const secs = todo.reduce((a, i) => a + film.shots[i].seconds, 0);
+      if (!confirm("Lancer " + todo.length + " plan(s), " + secs + " s au total, en " + film.resolution + " ?\nChaque plan consomme des crédits kie.ai selon sa durée.")) return;
+    }
+    filmRunning = true;
+    const btn = $("filmGenerateBtn");
+    btn.disabled = true;
+    btn.classList.add("working");
+    btn.textContent = "Génération en cours…";
+    try {
+      let refs = [];
+      if (todo.some(i => !isRunning(i))) {
+        setFilmStatus("Préparation des personnages…");
+        const warnings = [];
+        for (const name of film.chars) {
+          const c = getCharacters().find(x => x.name === name);
+          if (c) refs = refs.concat(await buildCharRefs(c, warnings));
+        }
+        refs = refs.slice(0, MAX_VIDEO_REFERENCE_IMAGES - 1);
+        if (warnings.length) setFilmStatus("⚠ " + warnings.join(" "), "err");
+      }
+      setFilmStatus(film.chain ? "Génération des plans l'un après l'autre (continuité)…" : "Génération des plans en parallèle…");
+      let failed = 0, pending = 0;
+      if (film.chain) {
+        for (const i of todo) {
+          const r = await filmRunShot(i, refs, apiKey, model);
+          if (r === "fail") { failed++; setFilmStatus("Le plan " + (i + 1) + " a échoué : les suivants ne sont pas lancés (la continuité en dépend). Corrige-le puis relance.", "err"); break; }
+          if (r === "pending") { pending++; setFilmStatus("Le plan " + (i + 1) + " n'a pas pu être suivi jusqu'au bout. Relance « Générer / reprendre » pour le récupérer.", "err"); break; }
+        }
+      } else {
+        const results = await Promise.all(todo.map((i, k) => new Promise(r => setTimeout(r, k * 1500)).then(() => filmRunShot(i, refs, apiKey, model))));
+        failed = results.filter(r => r === "fail").length;
+        pending = results.filter(r => r === "pending").length;
+      }
+      const done = film.shots.filter(s => s.status === "success").length;
+      if (!failed && !pending) setFilmStatus("Terminé : " + done + "/" + film.shots.length + " plans prêts. Lance la lecture enchaînée ou télécharge chaque plan.", "ok");
+      else if (!film.chain) setFilmStatus(done + "/" + film.shots.length + " plans prêts" + (failed ? ", " + failed + " échec(s)" : "") + (pending ? ", " + pending + " à reprendre" : "") + ".", "err");
+    } catch (e) {
+      setFilmStatus("Erreur : " + e.message, "err");
+    } finally {
+      filmRunning = false;
+      btn.disabled = false;
+      btn.classList.remove("working");
+      btn.textContent = "Générer / reprendre";
+      checkBalance();
+    }
+  }
+
+  // --- UI ---
+  function filmShotLabel(i) {
+    const s = film.shots[i];
+    const prog = filmProgress[i] ? "\n" + filmProgress[i] : "";
+    if (s.status === "success") return "✅ Terminé" + prog;
+    if (s.status === "running") return "⏳ Génération en cours…" + prog;
+    if (s.status === "fail") return "❌ Échec : " + (s.failReason || "inconnu");
+    return filmProgress[i] ? filmProgress[i] : "En attente";
+  }
+  function refreshFilmShot(i) {
+    const row = document.getElementById("filmShot_" + i);
+    if (!row) return;
+    const s = film.shots[i];
+    const st = row.querySelector(".film-shot-status");
+    st.textContent = filmShotLabel(i) + (s.note ? "\n" + s.note : "");
+    st.className = "film-shot-status" + (s.status === "fail" ? " err" : s.status === "success" ? " ok" : "");
+    const locked = s.status === "running";
+    row.querySelector(".film-prompt").disabled = locked;
+    row.querySelector(".film-sec").disabled = locked;
+    const ist = row.querySelector(".film-img-status");
+    ist.textContent = s.imgStatus === "running" ? "⏳ Création de l'image… " + (s.imgNote || "") : (s.imgNote || (s.imgUrl || s.imgLocal ? "✅ Image prête : elle sert de départ à ce plan." : ""));
+    const im = row.querySelector(".film-img");
+    if ((s.imgUrl || s.imgLocal) && s.imgStatus !== "running") {
+      filmImgSrc(i).then(src => { if (src) { if (im.dataset.src !== src) { im.dataset.src = src; im.src = src; } im.style.display = "block"; } });
+    } else { im.style.display = "none"; im.dataset.src = ""; im.removeAttribute("src"); }
+    const mk = row.querySelector(".film-img-make");
+    mk.disabled = s.imgStatus === "running";
+    mk.textContent = (s.imgUrl || s.imgLocal) ? "↻ Refaire l'image" : "🖼️ Créer l'image (Seedream)";
+    row.querySelector(".film-img-del").style.display = (s.imgUrl || s.imgLocal) && s.imgStatus !== "running" ? "" : "none";
+    const v = row.querySelector("video");
+    if (s.status === "success") {
+      filmClipSrc(i).then(src => {
+        if (src && v.dataset.src !== src) { v.dataset.src = src; v.src = src; }
+        v.style.display = "block";
+      });
+    } else {
+      v.style.display = "none";
+    }
+    row.querySelector(".film-redo").style.display = (s.status === "success" || s.status === "fail") ? "" : "none";
+    row.querySelector(".film-dl").style.display = s.status === "success" ? "" : "none";
+  }
+  function updateFilmInfo() {
+    const sum = film.shots.reduce((a, s) => a + s.seconds, 0);
+    const minShots = Math.ceil(film.total / FILM_MAX_CLIP);
+    $("filmSplitInfo").textContent = "Somme des plans : " + sum + " s" + (sum !== film.total ? " (cible " + film.total + " s)" : "") +
+      " · un plan dure 30 s au maximum, donc au moins " + minShots + " plan" + (minShots > 1 ? "s" : "") + " pour " + film.total + " s.";
+  }
+  function renderFilmShots() {
+    const wrap = $("filmShots");
+    wrap.innerHTML = "";
+    film.shots.forEach((s, i) => {
+      const row = document.createElement("div");
+      row.className = "film-shot";
+      row.id = "filmShot_" + i;
+
+      const head = document.createElement("div");
+      head.className = "film-shot-head";
+      const title = document.createElement("span");
+      title.textContent = "Plan " + (i + 1);
+      const secWrap = document.createElement("span");
+      const sec = document.createElement("input");
+      sec.className = "film-sec";
+      sec.type = "number"; sec.min = FILM_MIN_CLIP; sec.max = FILM_MAX_CLIP; sec.step = 1; sec.value = s.seconds;
+      sec.addEventListener("change", () => {
+        const v = Math.min(FILM_MAX_CLIP, Math.max(FILM_MIN_CLIP, parseInt(sec.value, 10) || FILM_MIN_CLIP));
+        sec.value = v;
+        s.seconds = v;
+        film.total = film.shots.reduce((a, x) => a + x.seconds, 0);
+        $("filmTotal").value = film.total;
+        updateFilmInfo();
+        saveFilm();
+      });
+      secWrap.appendChild(sec);
+      secWrap.appendChild(document.createTextNode(" s"));
+      head.appendChild(title);
+      head.appendChild(secWrap);
+
+      const ta = document.createElement("textarea");
+      ta.className = "film-prompt";
+      ta.placeholder = "Que se passe-t-il dans ce plan ? (action, caméra, émotion…)";
+      ta.value = s.prompt;
+      ta.addEventListener("input", () => { s.prompt = ta.value; saveFilm(); });
+
+      const imgLab = document.createElement("label");
+      imgLab.className = "field-label";
+      imgLab.style.marginTop = "8px";
+      imgLab.textContent = "Image de référence du plan (optionnel)";
+      const ita = document.createElement("textarea");
+      ita.className = "film-img-prompt";
+      ita.style.minHeight = "50px";
+      ita.placeholder = "Décris l'image à créer (vide = utilise l'action du plan). Les personnages cochés sont envoyés comme références.";
+      ita.value = s.imgPrompt || "";
+      ita.addEventListener("input", () => { s.imgPrompt = ita.value; saveFilm(); });
+      const imgActions = document.createElement("div");
+      imgActions.className = "result-actions";
+      const imk = document.createElement("button");
+      imk.className = "film-img-make";
+      imk.addEventListener("click", () => {
+        if (s.imgUrl || s.imgLocal) { if (!confirm("Refaire l'image du plan " + (i + 1) + " ? L'image actuelle sera remplacée.")) return; }
+        filmMakeImage(i);
+      });
+      const idl = document.createElement("button");
+      idl.className = "film-img-del";
+      idl.textContent = "🗑️ Retirer l'image";
+      idl.addEventListener("click", () => { if (confirm("Retirer l'image du plan " + (i + 1) + " ?")) filmRemoveImage(i); });
+      imgActions.appendChild(imk);
+      imgActions.appendChild(idl);
+      const ist = document.createElement("div");
+      ist.className = "film-shot-status film-img-status";
+      const im = document.createElement("img");
+      im.className = "film-img thumb-clickable";
+      im.style.cssText = "display:none; width:100%; border-radius:10px; margin-top:6px;";
+      im.addEventListener("click", () => { if (im.src) openLightbox(im.src); });
+
+      const st = document.createElement("div");
+      st.className = "film-shot-status";
+
+      const v = document.createElement("video");
+      v.controls = true;
+      v.preload = "metadata";
+      v.playsInline = true;
+
+      const actions = document.createElement("div");
+      actions.className = "result-actions";
+      const redo = document.createElement("button");
+      redo.className = "film-redo";
+      redo.textContent = "↻ Refaire ce plan";
+      redo.addEventListener("click", () => {
+        if (filmRunning) { setFilmStatus("Attends la fin de la génération en cours.", "err"); return; }
+        if (s.status === "success" && !confirm("Refaire le plan " + (i + 1) + " ? Le résultat actuel sera remplacé.")) return;
+        filmForgetClip(i);
+        Object.assign(s, { status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0 });
+        filmProgress[i] = "";
+        v.removeAttribute("src"); v.dataset.src = "";
+        saveFilm();
+        refreshFilmShot(i);
+        runFilm();
+      });
+      const dl = document.createElement("button");
+      dl.className = "film-dl";
+      dl.textContent = "⬇ Télécharger";
+      dl.addEventListener("click", async () => {
+        const src = await filmClipSrc(i);
+        if (src) triggerDownload(src, "mp4");
+      });
+      actions.appendChild(redo);
+      actions.appendChild(dl);
+
+      row.appendChild(head);
+      row.appendChild(ta);
+      row.appendChild(imgLab);
+      row.appendChild(ita);
+      row.appendChild(imgActions);
+      row.appendChild(ist);
+      row.appendChild(im);
+      row.appendChild(st);
+      row.appendChild(v);
+      row.appendChild(actions);
+      wrap.appendChild(row);
+      refreshFilmShot(i);
+    });
+    updateFilmInfo();
+  }
+  // Resize / redistribute the shots after the total or the count changed.
+  function applyFilmSplit() {
+    const n = Math.min(30, Math.max(film.shotCount, Math.ceil(film.total / FILM_MAX_CLIP)));
+    if (film.shots.length > n) {
+      const dropped = film.shots.slice(n);
+      if (dropped.some(s => s.prompt.trim() || s.status !== "idle")) {
+        if (!confirm("Réduire à " + n + " plan(s) supprime " + dropped.length + " plan(s) déjà remplis ou générés. Continuer ?")) {
+          film.shotCount = film.shots.length;
+          $("filmShotCount").value = film.shotCount;
+          return;
+        }
+      }
+      for (let i = n; i < film.shots.length; i++) { filmForgetClip(i); filmForgetImg(i); }
+      film.shots.length = n;
+    }
+    while (film.shots.length < n) film.shots.push(newFilmShot());
+    film.shotCount = n;
+    $("filmShotCount").value = n;
+    const locked = film.shots.filter(s => s.status === "running" || s.status === "success");
+    const free = film.shots.filter(s => s.status !== "running" && s.status !== "success");
+    if (free.length) {
+      const remaining = Math.max(0, film.total - locked.reduce((a, s) => a + s.seconds, 0));
+      splitDurations(remaining, free.length).forEach((d, k) => { free[k].seconds = d; });
+    }
+    saveFilm();
+    renderFilmShots();
+  }
+  function renderFilmChars() {
+    const wrap = $("filmCharList");
+    wrap.innerHTML = "";
+    const list = getCharacters().filter(c => c.bodySheetUrl || c.faceSheetUrl || c.bodyLocal || c.faceLocal);
+    if (!list.length) {
+      const hint = document.createElement("div");
+      hint.className = "empty-hint";
+      hint.textContent = "Aucun personnage avec planche pour l'instant. Crée-en dans l'onglet Personnages.";
+      wrap.appendChild(hint);
+      return;
+    }
+    list.forEach(c => {
+      const lab = document.createElement("label");
+      lab.className = "field-label";
+      lab.style.cssText = "display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text); margin-bottom:8px;";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.style.width = "auto";
+      cb.checked = film.chars.indexOf(c.name) !== -1;
+      cb.addEventListener("change", () => {
+        if (cb.checked) {
+          if (film.chars.length >= FILM_MAX_CHARS) {
+            cb.checked = false;
+            setFilmStatus("Maximum " + FILM_MAX_CHARS + " personnages par film (chacun envoie 2 images de référence).", "err");
+            return;
+          }
+          film.chars.push(c.name);
+        } else {
+          film.chars = film.chars.filter(n => n !== c.name);
+        }
+        saveFilm();
+      });
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(c.name + ((c.bodySheetUrl || c.bodyLocal) && (c.faceSheetUrl || c.faceLocal) ? " (visage + corps)" : (c.faceSheetUrl || c.faceLocal) ? " (visage)" : " (corps)")));
+      wrap.appendChild(lab);
+    });
+  }
+  function applyFilmToControls() {
+    $("filmModel").value = film.model;
+    $("filmModelCustom").value = film.customModel || "";
+    $("filmModelCustomWrap").style.display = film.model === "custom" ? "block" : "none";
+    $("filmTotal").value = film.total;
+    $("filmShotCount").value = film.shots.length;
+    $("filmResolution").value = film.resolution;
+    $("filmAspect").value = film.aspect;
+    $("filmAudio").value = film.audio;
+    $("filmNsfw").value = film.nsfw;
+    $("filmConsistencyFace").checked = film.cFace !== false;
+    $("filmConsistencyBody").checked = film.cBody !== false;
+    $("filmConsistencyHair").checked = film.cHair !== false;
+    $("filmBible").value = film.bible || "";
+    $("filmChain").checked = film.chain !== false;
+    renderFilmChars();
+    renderFilmShots();
+  }
+  function bindFilmSelect(id, key) {
+    $(id).addEventListener("change", () => { film[key] = $(id).value; saveFilm(); });
+  }
+  bindFilmSelect("filmResolution", "resolution");
+  bindFilmSelect("filmAspect", "aspect");
+  bindFilmSelect("filmAudio", "audio");
+  bindFilmSelect("filmNsfw", "nsfw");
+  $("filmModel").addEventListener("change", () => {
+    film.model = $("filmModel").value;
+    $("filmModelCustomWrap").style.display = film.model === "custom" ? "block" : "none";
+    saveFilm();
+  });
+  $("filmModelCustom").addEventListener("input", () => { film.customModel = $("filmModelCustom").value; saveFilm(); });
+  $("filmConsistencyFace").addEventListener("change", () => { film.cFace = $("filmConsistencyFace").checked; saveFilm(); });
+  $("filmConsistencyBody").addEventListener("change", () => { film.cBody = $("filmConsistencyBody").checked; saveFilm(); });
+  $("filmConsistencyHair").addEventListener("change", () => { film.cHair = $("filmConsistencyHair").checked; saveFilm(); });
+  $("filmBible").addEventListener("input", () => { film.bible = $("filmBible").value; saveFilm(); });
+  $("filmChain").addEventListener("change", () => { film.chain = $("filmChain").checked; saveFilm(); });
+  $("filmTotal").addEventListener("change", () => {
+    film.total = Math.min(1800, Math.max(FILM_MIN_CLIP, parseInt($("filmTotal").value, 10) || 60));
+    $("filmTotal").value = film.total;
+    applyFilmSplit();
+  });
+  $("filmShotCount").addEventListener("change", () => {
+    film.shotCount = Math.min(30, Math.max(1, parseInt($("filmShotCount").value, 10) || 1));
+    applyFilmSplit();
+  });
+  $("filmSplitBtn").addEventListener("click", applyFilmSplit);
+  $("filmGenerateBtn").addEventListener("click", () => runFilm(false));
+  $("filmNewBtn").addEventListener("click", () => {
+    if (filmRunning) { setFilmStatus("Attends la fin de la génération en cours.", "err"); return; }
+    if (!confirm("Effacer ce film (plans, prompts, images et vidéos enregistrées dans l'app) et en commencer un nouveau ?")) return;
+    film.shots.forEach((s, i) => { filmForgetClip(i); filmForgetImg(i); });
+    film = newFilm();
+    saveFilm();
+    $("filmPlayer").removeAttribute("src");
+    $("filmPlayInfo").textContent = "";
+    setFilmStatus("");
+    applyFilmToControls();
+  });
+
+  // --- chained playback ---
+  let filmPlaylist = [];
+  let filmPlayPos = 0;
+  async function filmPlayAt(pos) {
+    filmPlayPos = pos;
+    const idx = filmPlaylist[pos];
+    const src = await filmClipSrc(idx);
+    const p = $("filmPlayer");
+    p.src = src;
+    $("filmPlayInfo").textContent = "Plan " + (idx + 1) + " (" + (pos + 1) + "/" + filmPlaylist.length + ")";
+    p.play().catch(() => {});
+  }
+  $("filmPlayer").addEventListener("ended", () => {
+    if (filmPlayPos + 1 < filmPlaylist.length) filmPlayAt(filmPlayPos + 1);
+    else $("filmPlayInfo").textContent = "Fin du film.";
+  });
+  $("filmPlayAllBtn").addEventListener("click", () => {
+    filmPlaylist = film.shots.map((s, i) => i).filter(i => film.shots[i].status === "success");
+    if (!filmPlaylist.length) { $("filmPlayInfo").textContent = "Aucun plan terminé pour l'instant."; return; }
+    filmPlayAt(0);
+  });
+
+  $("filmImgAllBtn").addEventListener("click", async () => {
+    const todo = film.shots.map((s, i) => i).filter(i => !film.shots[i].imgUrl && !film.shots[i].imgLocal && ((film.shots[i].imgPrompt || "").trim() || film.shots[i].prompt.trim()));
+    if (!todo.length) { setFilmStatus("Aucun plan sans image avec une description.", "err"); return; }
+    if (!confirm("Créer " + todo.length + " image(s) avec Seedream (une par plan sans image) ?")) return;
+    const b = $("filmImgAllBtn");
+    b.disabled = true;
+    let ok = 0;
+    for (const i of todo) { setFilmStatus("Image du plan " + (i + 1) + "…"); if (await filmMakeImage(i)) ok++; }
+    b.disabled = false;
+    setFilmStatus(ok + "/" + todo.length + " image(s) créée(s).", ok === todo.length ? "ok" : "err");
+    checkBalance();
+  });
+  $("filmSbSaveBtn").addEventListener("click", async () => {
+    const name = $("filmSbName").value.trim();
+    if (!name) { setFilmStatus("Donne un nom au storyboard avant de sauver.", "err"); return; }
+    if (!film.shots.some(s => s.prompt.trim() || s.imgUrl)) { setFilmStatus("Le storyboard est vide, rien à sauver.", "err"); return; }
+    const exists = getStoryboards().find(x => x.name === name);
+    if (exists && !confirm("Un storyboard « " + name + " » existe déjà. Le remplacer ?")) return;
+    if (exists) deleteStoryboard(exists.id);
+    const ok = await saveStoryboard(name);
+    if (ok) { $("filmSbName").value = ""; renderStoryboards(); setFilmStatus("Storyboard « " + name + " » sauvegardé.", "ok"); }
+    else setFilmStatus("Sauvegarde impossible (stockage plein).", "err");
+  });
+  renderStoryboards();
+  applyFilmToControls();
+  // A shot left "running" when the app was closed: pick it back up automatically.
+  setTimeout(() => {
+    if (film.shots.some(s => s.status === "running" && s.taskId)) runFilm(true);
+  }, 2500);
 
   // init
   $("resultImg").classList.add("thumb-clickable");
