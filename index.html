@@ -788,7 +788,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v97</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v98</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1325,6 +1325,12 @@
   <div id="characterList"></div>
   <div class="empty-hint" id="characterEmptyHint">Aucun personnage sauvegardé pour l'instant.</div>
   <button type="button" class="pick-btn" id="toggleCharForm">+ Nouveau personnage</button>
+  <div class="row" style="margin-top:8px;">
+    <button type="button" class="pick-btn" id="charExportBtn">💾 Exporter les personnages</button>
+    <button type="button" class="pick-btn" id="charImportBtn">📂 Importer</button>
+  </div>
+  <input type="file" id="charImportFile" accept=".json,application/json" style="display:none;">
+  <div id="charBackupStatus" class="empty-hint" style="margin-top:6px;"></div>
 
   <div id="charForm" style="display:none; margin-top:12px;">
     <label class="field-label">Nom du personnage</label>
@@ -2372,6 +2378,120 @@
     const k = (name || "").trim().toLowerCase();
     return list.findIndex(x => x.name.trim().toLowerCase() === k);
   }
+
+  // ---------- Sauvegarde des personnages dans un fichier (planches incluses) ----------
+  function blobToDataUrlRaw(blob) {
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = () => rej(r.error || new Error("lecture impossible"));
+      r.readAsDataURL(blob);
+    });
+  }
+  function setCharBackupStatus(msg, kind) {
+    const el = $("charBackupStatus");
+    el.textContent = msg;
+    el.style.color = kind === "err" ? "var(--err)" : kind === "ok" ? "var(--ok)" : "";
+  }
+  async function buildCharactersBackup() {
+    const list = getCharacters();
+    const out = [], missing = [];
+    for (const c of list) {
+      const copy = JSON.parse(JSON.stringify(c));
+      ["body", "face"].forEach(t => { delete copy[t + "RefUrl"]; delete copy[t + "RefAt"]; });
+      copy._sheets = {};
+      for (const t of ["body", "face"]) {
+        let blob = null;
+        try { blob = await idbGet(sheetKey(c.name, t)); } catch (e) { blob = null; }
+        if (!blob && c[t + "SheetUrl"]) {
+          try {
+            const r = await fetch(c[t + "SheetUrl"], { referrerPolicy: "no-referrer" });
+            if (r.ok) { const b = await r.blob(); if (b.type && b.type.indexOf("image/") === 0) blob = b; }
+          } catch (e) { blob = null; }
+        }
+        if (blob) copy._sheets[t] = await blobToDataUrlRaw(blob);
+        else if (c[t + "SheetUrl"] || c[t + "Local"]) missing.push(c.name + " (" + (t === "body" ? "corps" : "visage") + ")");
+      }
+      out.push(copy);
+    }
+    return { backup: { app: "seedream-studio", kind: "characters", version: 1, exportedAt: new Date().toISOString(), characters: out }, missing: missing };
+  }
+  async function exportCharacters() {
+    if (!getCharacters().length) { setCharBackupStatus("Aucun personnage à exporter.", "err"); return; }
+    const btn = $("charExportBtn");
+    btn.disabled = true;
+    setCharBackupStatus("Préparation du fichier…");
+    try {
+      const { backup, missing } = await buildCharactersBackup();
+      const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const d = new Date();
+      const stamp = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "SeedreamStudio/seedream-personnages-" + stamp + ".json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setCharBackupStatus("✅ " + backup.characters.length + " personnage(s) exporté(s) dans Téléchargements/SeedreamStudio." +
+        (missing.length ? " ⚠ Planche(s) introuvable(s), non incluses : " + missing.join(", ") + "." : ""), missing.length ? "err" : "ok");
+    } catch (e) {
+      setCharBackupStatus("Export impossible : " + (e.message || e), "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  async function importCharactersFromText(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error("ce fichier n'est pas une sauvegarde valide"); }
+    if (!data || data.app !== "seedream-studio" || data.kind !== "characters" || !Array.isArray(data.characters)) {
+      throw new Error("ce fichier n'est pas une sauvegarde de personnages Seedream Studio");
+    }
+    let added = 0, replaced = 0, skipped = 0, sheets = 0;
+    for (const raw of data.characters) {
+      if (!raw || typeof raw.name !== "string" || !raw.name.trim()) continue;
+      const c = JSON.parse(JSON.stringify(raw));
+      const sh = c._sheets || {};
+      delete c._sheets;
+      const list = getCharacters();
+      const idx = findCharIndex(list, c.name);
+      if (idx !== -1 && !confirm("« " + c.name + " » existe déjà. Le remplacer par la version du fichier ?")) { skipped++; continue; }
+      ["body", "face"].forEach(t => { c[t + "Local"] = false; });
+      for (const t of ["body", "face"]) {
+        if (typeof sh[t] === "string" && sh[t].indexOf("data:image/") === 0) {
+          try {
+            const blob = await (await fetch(sh[t])).blob();
+            await idbPut(sheetKey(c.name, t), blob);
+            forgetSheetObjectUrl(c.name, t);
+            c[t + "Local"] = true;
+            sheets++;
+          } catch (e) { /* the link, if any, stays as a fallback */ }
+        }
+      }
+      const cur = getCharacters();
+      const k = findCharIndex(cur, c.name);
+      if (k === -1) { cur.push(c); added++; } else { cur[k] = c; replaced++; }
+      setCharacters(cur);
+    }
+    renderCharacters();
+    return { added, replaced, skipped, sheets };
+  }
+  $("charExportBtn").addEventListener("click", exportCharacters);
+  $("charImportBtn").addEventListener("click", () => $("charImportFile").click());
+  $("charImportFile").addEventListener("change", async () => {
+    const f = $("charImportFile").files[0];
+    $("charImportFile").value = "";
+    if (!f) return;
+    setCharBackupStatus("Import en cours…");
+    try {
+      const r = await importCharactersFromText(await f.text());
+      setCharBackupStatus("✅ " + r.added + " ajouté(s), " + r.replaced + " remplacé(s)" + (r.skipped ? ", " + r.skipped + " ignoré(s)" : "") + ", " + r.sheets + " planche(s) restaurée(s).", "ok");
+    } catch (e) {
+      setCharBackupStatus("Import impossible : " + (e.message || e), "err");
+    }
+  });
+
   // Downloads the sheet from its kie.ai link and keeps a copy inside the app.
   // Returns true on success, false if the link is expired or blocked.
   async function saveSheetLocally(name, type, url) {
