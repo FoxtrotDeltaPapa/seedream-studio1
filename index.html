@@ -806,7 +806,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v119</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v120</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1809,6 +1809,7 @@
     <textarea id="asPrefs" style="min-height:70px; margin-top:6px;" placeholder="Ex : j'aime les ambiances sombres et réalistes"></textarea>
   </details>
   <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:6px 0 0;"><input type="checkbox" id="asVision" style="width:auto;"> 👁️ Laisser l'assistant voir les images de cet onglet</label>
+  <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:4px 0 0;"><input type="checkbox" id="asLib" style="width:auto;"> 📚 Donner accès à mes prompts et storyboards sauvegardés</label>
   <div id="asStatus"></div>
   <textarea id="asInput" placeholder="Écris ton message… (ex : propose-moi un scénario de film d'action avec un dragon)"></textarea>
   <button type="button" class="generate-btn" id="asSend" style="margin-top:6px;">Envoyer</button>
@@ -7176,6 +7177,27 @@
     }
     return out;
   }
+  function asLibrary() {
+    const safe = fn => { try { return fn() || []; } catch (e) { return []; } };
+    const sections = [];
+    const add = (title, arr) => {
+      const items = arr.filter(x => x && (x.text || x.prompt)).map(x => "• « " + (x.name || "sans nom") + " » : " + String(x.text || x.prompt).replace(/\s+/g, " ").slice(0, 500));
+      if (items.length) sections.push(title + " :\n" + items.join("\n"));
+    };
+    const first = asTab === "video" || asTab === "v2v" || asTab === "film" || asTab === "filmv" ? "video" : asTab === "characters" ? "char" : "img";
+    const blocks = {
+      img: () => add("Prompts d'images sauvegardés", safe(getPrompts)),
+      video: () => add("Prompts vidéo sauvegardés", safe(getVideoPrompts)),
+      char: () => add("Prompts de personnages sauvegardés", safe(getCharPrompts))
+    };
+    blocks[first]();
+    Object.keys(blocks).filter(k => k !== first).forEach(k => blocks[k]());
+    const sbs = safe(getStoryboards).filter(sb => sb && sb.film && sb.film.shots).map(sb => "• « " + (sb.name || "sans nom") + " » (" + sb.film.shots.length + " plans)" + (sb.film.scenario ? " scénario : " + String(sb.film.scenario).replace(/\s+/g, " ").slice(0, 300) : "") + " | plans : " + sb.film.shots.map((x, i) => (i + 1) + ") " + String(x.prompt || "").replace(/\s+/g, " ").slice(0, 120)).join(" ; "));
+    if (sbs.length) sections.push("Storyboards sauvegardés :\n" + sbs.join("\n"));
+    let t = sections.join("\n\n");
+    if (t.length > 8000) t = t.slice(0, 8000) + "\n[…liste tronquée]";
+    return t;
+  }
   function asContext() {
     const tabInfo = AS_TABS[asTab];
     const lines = [
@@ -7189,6 +7211,10 @@
     if (asTab === "film" || asTab === "filmv") {
       const durs = film.shots.map((s, i) => "plan " + (i + 1) + " : " + s.seconds + " s").join(" ; ");
       lines.push("Le film compte " + film.shots.length + " plans (" + durs + "). Ensuite l'utilisateur clique sur « Générer les plans » : un autre appel d'IA découpe ton scénario en plans. Réglage « Liberté de l'IA » : " + (film.llmFreedom === "free" ? "Libre (l'IA invente les scènes à partir d'une idée)" : "Fidèle (l'IA suit le scénario sans rien inventer)") + ". Si tu écris un scénario, adapte son niveau de détail à ce réglage et au nombre/durée des plans." + (film.chars.length ? " Personnages choisis : " + film.chars.join(", ") + " (leur apparence vient d'images de référence : ne la décris pas)." : ""));
+    }
+    if ($("asLib").checked) {
+      const lib = asLibrary();
+      if (lib) lines.push("BIBLIOTHÈQUE DE L'UTILISATEUR (ses prompts et storyboards sauvegardés dans l'appli). Sers-t'en comme références de style et de niveau de détail, ou reprends-les et adapte-les quand il en cite un par son nom ou demande « comme mon prompt … » :\n" + lib);
     }
     const prefs = asPrefs();
     if (prefs.length) lines.push("PRÉFÉRENCES DE L'UTILISATEUR (à respecter toujours) :\n- " + prefs.join("\n- "));
@@ -7258,6 +7284,8 @@
       asRender();
     }
   }
+  $("asLib").checked = lsGet("seedream_as_lib") !== "0";
+  $("asLib").addEventListener("change", () => lsSet("seedream_as_lib", $("asLib").checked ? "1" : "0"));
   $("asVision").checked = lsGet("seedream_as_vision") !== "0";
   $("asVision").addEventListener("change", () => lsSet("seedream_as_vision", $("asVision").checked ? "1" : "0"));
   $("asFab").addEventListener("click", () => asOpen(true));
