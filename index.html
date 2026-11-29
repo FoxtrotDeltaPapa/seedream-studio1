@@ -790,7 +790,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v113</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v114</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -3348,6 +3348,7 @@
     let consecutiveNetworkErrors = 0;
     for (let i = 0; i < maxAttempts; i++) {
       await new Promise(r => setTimeout(r, 2000));
+      if (window.__pollAbort) throw new Error("TIMEOUT"); // suivi arrêté par l'utilisateur (la tâche continue chez kie.ai)
       let data;
       try {
         const res = await fetch("https://api.kie.ai/api/v1/jobs/recordInfo?taskId=" + encodeURIComponent(taskId), {
@@ -5204,14 +5205,27 @@
   });
 
   // ---------- Tabs ----------
-  function switchTab(tab) {
+  let switchBusy = false;
+  async function switchTab(tab) {
+    if ((tab === "film" || tab === "filmv") && !setFilmMode(tab === "filmv" ? "vid" : "img")) {
+      // une génération de l'autre type de film tourne : proposer d'arrêter le suivi
+      if (switchBusy) return;
+      switchBusy = true;
+      try {
+        if (confirm("Une génération de film est en cours dans l'autre type de film.\n\nArrêter le suivi et changer ? (les plans déjà lancés continuent chez kie.ai et pourront être récupérés avec « Générer / reprendre »)")) {
+          window.__pollAbort = true;
+          for (let k = 0; k < 40 && filmRunning; k++) await new Promise(r => setTimeout(r, 250));
+          window.__pollAbort = false;
+          if (filmRunning || !setFilmMode(tab === "filmv" ? "vid" : "img")) { alert("Impossible d'arrêter le suivi pour l'instant, réessaie dans quelques secondes."); return; }
+        } else return;
+      } finally { switchBusy = false; }
+    }
     $("tabTxt2Img").style.display = tab === "txt2img" ? "block" : "none";
     $("tabGeneration").style.display = tab === "generation" ? "block" : "none";
     $("tabVideo").style.display = tab === "video" ? "block" : "none";
     $("tabV2V").style.display = tab === "v2v" ? "block" : "none";
     $("tabCharacters").style.display = tab === "characters" ? "block" : "none";
     $("tabPose").style.display = tab === "pose" ? "block" : "none";
-    if (tab === "film" || tab === "filmv") setFilmMode(tab === "filmv" ? "vid" : "img");
     $("tabFilm").style.display = (tab === "film" || tab === "filmv") ? "block" : "none";
     $("tabBtnTxt2Img").classList.toggle("active", tab === "txt2img");
     $("tabBtnGeneration").classList.toggle("active", tab === "generation");
@@ -6161,10 +6175,10 @@
       if (!confirm("Lancer " + todo.length + " plan(s), " + secs + " s au total, en " + film.resolution + " ?\nChaque plan consomme des crédits kie.ai selon sa durée.")) return;
     }
     filmRunning = true;
+    window.__pollAbort = false;
     const btn = $("filmGenerateBtn");
-    btn.disabled = true;
     btn.classList.add("working");
-    btn.textContent = "Génération en cours…";
+    btn.textContent = "Génération en cours… (toucher pour arrêter le suivi)";
     try {
       let refs = [];
       if (todo.some(i => !isRunning(i))) {
@@ -6193,6 +6207,7 @@
       setFilmStatus("Erreur : " + e.message, "err");
     } finally {
       filmRunning = false;
+      window.__pollAbort = false;
       btn.disabled = false;
       btn.classList.remove("working");
       btn.textContent = "Générer / reprendre";
@@ -6656,7 +6671,13 @@
     applyFilmSplit();
   });
   $("filmSplitBtn").addEventListener("click", applyFilmSplit);
-  $("filmGenerateBtn").addEventListener("click", () => runFilm(false));
+  $("filmGenerateBtn").addEventListener("click", () => {
+    if (filmRunning) {
+      if (confirm("Arrêter le suivi de la génération ? Les plans lancés continuent chez kie.ai et se récupèrent avec « Générer / reprendre ».")) window.__pollAbort = true;
+      return;
+    }
+    runFilm(false);
+  });
   $("filmNewBtn").addEventListener("click", () => {
     if (filmRunning) { setFilmStatus("Attends la fin de la génération en cours.", "err"); return; }
     if (!confirm("Effacer ce film (plans, prompts, images et vidéos enregistrées dans l'app) et en commencer un nouveau ?")) return;
