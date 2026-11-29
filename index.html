@@ -806,7 +806,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v118</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v119</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1808,6 +1808,7 @@
   <details style="margin-top:4px;"><summary style="cursor:pointer; font-size:13px;">🧠 Préférences retenues (une par ligne, modifiables)</summary>
     <textarea id="asPrefs" style="min-height:70px; margin-top:6px;" placeholder="Ex : j'aime les ambiances sombres et réalistes"></textarea>
   </details>
+  <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:6px 0 0;"><input type="checkbox" id="asVision" style="width:auto;"> 👁️ Laisser l'assistant voir les images de cet onglet</label>
   <div id="asStatus"></div>
   <textarea id="asInput" placeholder="Écris ton message… (ex : propose-moi un scénario de film d'action avec un dragon)"></textarea>
   <button type="button" class="generate-btn" id="asSend" style="margin-top:6px;">Envoyer</button>
@@ -7125,6 +7126,56 @@
     lsSet(AS_PREFS_KEY, cur.join("\n"));
     return added;
   }
+  async function asToDataUrl(url) {
+    const r = await fetch(url);
+    return await blobToJpegDataUrl(await r.blob(), 1024);
+  }
+  async function asVideoFrame(src) {
+    return await new Promise((resolve, reject) => {
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = src;
+      const t = setTimeout(() => reject(new Error("timeout")), 15000);
+      v.addEventListener("error", () => { clearTimeout(t); reject(new Error("lecture impossible")); });
+      v.addEventListener("loadeddata", () => { try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); } catch (e) { reject(e); } });
+      v.addEventListener("seeked", () => {
+        clearTimeout(t);
+        try {
+          const sc = Math.min(1, 1024 / Math.max(v.videoWidth, v.videoHeight));
+          const c = document.createElement("canvas"); c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc);
+          c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+          resolve(c.toDataURL("image/jpeg", 0.85));
+        } catch (e) { reject(e); }
+      });
+    });
+  }
+  // Images de l'onglet courant, prêtes à être montrées à l'IA : [{label, url}]
+  async function asImages(provider, apiKey, warnings) {
+    let items = [];
+    if (asTab === "generation") items = referenceImages.map((r, i) => ({ label: r.label || ("Image de référence " + (i + 1)), url: r.url }));
+    else if (asTab === "video") items = videoReferenceImages.map((r, i) => ({ label: r.label || ("Image " + (i + 1)), url: r.url }));
+    else if (asTab === "v2v") {
+      if (v2vImage) items.push({ label: "Image du sujet", url: v2vImage.url || v2vImage.previewUrl });
+      for (let k = 0; k < v2vVideos.length; k++) {
+        try { items.push({ label: "Image extraite de la vidéo " + (k + 1) + " (" + (v2vVideos[k].name || "") + ")", url: await asVideoFrame(v2vVideos[k].previewUrl) }); }
+        catch (e) { warnings.push("Vidéo " + (k + 1) + " : image non extraite."); }
+      }
+    } else if (asTab === "film" || asTab === "filmv") return await llmImageParts(provider, apiKey, warnings);
+    const out = [];
+    for (const it of items.slice(0, 6)) {
+      if (!it.url) continue;
+      try {
+        let u = it.url;
+        if (/^(blob:|data:)/.test(u)) {
+          const d = u.startsWith("data:") ? u : await asToDataUrl(u);
+          u = provider === "venice" ? d : await uploadDataUrl(d, apiKey, "assistant");
+        } else if (provider === "venice") {
+          try { u = await asToDataUrl(u); } catch (e) { /* garde l'adresse */ }
+        }
+        out.push({ label: it.label, url: u });
+      } catch (e) { warnings.push("« " + it.label + " » non envoyée."); }
+    }
+    return out;
+  }
   function asContext() {
     const tabInfo = AS_TABS[asTab];
     const lines = [
@@ -7163,7 +7214,21 @@
     try {
       const transcript = hist.slice(-13, -1).map(m => (m.role === "user" ? "Utilisateur : " : "Toi : ") + m.content + (m.apply ? "\n[texte que tu avais proposé : " + m.apply.slice(0, 1500) + "]" : "")).join("\n\n");
       const prompt = asContext() + (transcript ? "\n\nConversation jusqu'ici :\n" + transcript : "") + "\n\nNouveau message de l'utilisateur :\n" + msg;
-      const raw = await filmLlmChat(model, [{ type: "text", text: prompt }], apiKey, provider);
+      const parts = [{ type: "text", text: prompt }];
+      let seen = 0;
+      if ($("asVision").checked) {
+        st.textContent = "Préparation des images…";
+        const warns = [];
+        const imgs = await asImages(provider, apiKey, warns);
+        seen = imgs.length;
+        if (imgs.length) {
+          parts[0].text += "\n\nLes images actuellement chargées dans l'onglet de l'utilisateur te sont jointes ci-dessous. Regarde-les et appuie-toi dessus pour tes réponses et tes prompts.";
+          imgs.forEach(im => { parts.push({ type: "text", text: im.label + " :" }); parts.push({ type: "image_url", image_url: { url: im.url } }); });
+        }
+        if (warns.length) st.textContent = "⚠ " + warns.join(" ");
+      }
+      st.textContent = (seen ? "👁️ " + seen + " image(s) envoyée(s). " : "") + "L'IA réfléchit…";
+      const raw = await filmLlmChat(model, parts, apiKey, provider);
       let reply = String(raw).trim(), apply = "", remember = [];
       try {
         const t = String(raw).replace(/```json|```/gi, ""), a = t.indexOf("{"), b = t.lastIndexOf("}");
@@ -7174,7 +7239,7 @@
       const added = asAddPrefs(remember);
       hist.push({ role: "assistant", content: reply, apply: apply || undefined, remembered: added.length ? added : undefined });
       asSaveHistory(hist); asRender();
-      st.textContent = "";
+      st.textContent = seen ? "👁️ L'assistant a vu " + seen + " image(s)." : ($("asVision").checked ? "Aucune image trouvée dans cet onglet." : "");
       if (provider === "venice") veniceBalance();
     } catch (e) {
       hist.pop(); asSaveHistory(hist); asRender(); input.value = msg;
@@ -7193,6 +7258,8 @@
       asRender();
     }
   }
+  $("asVision").checked = lsGet("seedream_as_vision") !== "0";
+  $("asVision").addEventListener("change", () => lsSet("seedream_as_vision", $("asVision").checked ? "1" : "0"));
   $("asFab").addEventListener("click", () => asOpen(true));
   $("asClose").addEventListener("click", () => asOpen(false));
   $("asSend").addEventListener("click", asSend);
