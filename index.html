@@ -788,7 +788,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v105</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v107</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -817,6 +817,7 @@
   <button type="button" class="tab-btn" id="tabBtnTxt2Img">Texte→Image</button>
   <button type="button" class="tab-btn active" id="tabBtnGeneration">Image→Image</button>
   <button type="button" class="tab-btn" id="tabBtnVideo">Image→Vidéo</button>
+  <button type="button" class="tab-btn" id="tabBtnV2V">Vidéo→Vidéo</button>
   <button type="button" class="tab-btn" id="tabBtnCharacters">Personnages</button>
   <button type="button" class="tab-btn" id="tabBtnPose">🦴 Pose</button>
   <button type="button" class="tab-btn" id="tabBtnFilm">🎞️ Film</button>
@@ -1073,6 +1074,16 @@
   <div id="filmModelCustomWrap" style="display:none; margin-top:8px;">
     <input type="text" id="filmModelCustom" placeholder="ID du modèle, ex : wan/3-0-video">
   </div>
+  <label class="field-label" style="margin-top:10px;">Modèle des plans Vidéo→Vidéo</label>
+  <select id="filmV2VModel">
+    <option value="wan/2-6-video-to-video" selected>Wan 2.6 — Vidéo vers vidéo</option>
+    <option value="kling-2.6/motion-control">Kling 2.6 — Motion Control (image du plan + vidéo)</option>
+    <option value="custom">Autre / ID personnalisé</option>
+  </select>
+  <div id="filmV2VCustomWrap" style="display:none; margin-top:8px;">
+    <input type="text" id="filmV2VCustom" placeholder="ID du modèle (schéma Wan avec video_urls)">
+  </div>
+  <div class="empty-hint" style="margin-top:6px;">Utilisé seulement pour les plans réglés sur « Vidéo → Vidéo ». Wan 2.6 : durée arrondie à 5, 10 ou 15 s, vidéo source de 10 Mo max, les images de référence ne sont pas envoyées. Kling Motion Control : l'image du plan sert de sujet.</div>
 
   <div class="row" style="margin-top:12px;">
     <div>
@@ -1398,6 +1409,85 @@
   <h2>Historique vidéo</h2>
   <div id="historyListVideo"></div>
   <div class="empty-hint" id="historyEmptyHintVideo">Aucune vidéo générée pour l'instant.</div>
+</section>
+
+</div>
+
+<div id="tabV2V" class="tab-panel" style="display:none;">
+
+<section id="v2vSection">
+  <h2>Vidéo → Vidéo</h2>
+  <div class="empty-hint" style="margin-bottom:10px;">Tu fournis une vidéo, le modèle en crée une nouvelle à partir d'elle (même sujet ou mêmes mouvements) selon ton prompt.</div>
+
+  <label class="field-label">Modèle</label>
+  <select id="v2vModel">
+    <option value="wan/2-6-video-to-video" selected>Wan 2.6 — Vidéo vers vidéo (confirmé)</option>
+    <option value="kling-2.6/motion-control">Kling 2.6 — Motion Control (image + vidéo, confirmé)</option>
+    <option value="custom">Autre / ID personnalisé</option>
+  </select>
+  <button type="button" class="pick-btn" id="v2vModelInfoBtn" style="margin-top:8px;">ℹ️ À quoi sert chaque modèle ?</button>
+  <div id="v2vModelInfo" class="empty-hint" style="display:none; margin-top:8px;"></div>
+  <div id="v2vModelCustomWrap" style="display:none; margin-top:8px;">
+    <input type="text" id="v2vModelCustom" placeholder="ID du modèle kie.ai (schéma Wan avec video_urls)">
+  </div>
+
+  <label class="field-label" style="margin-top:12px;">Vidéo(s) source <span id="v2vLimit"></span></label>
+  <input type="file" id="v2vVideoFile" accept="video/*" multiple>
+  <div id="v2vVideoList" style="margin-top:8px;"></div>
+  <div id="v2vUploadStatus" class="empty-hint"></div>
+
+  <div id="v2vImageBlock" style="display:none; margin-top:10px;">
+    <label class="field-label">Image du sujet (Motion Control)</label>
+    <input type="file" id="v2vImageFile" accept="image/*">
+    <img id="v2vImagePreview" style="display:none; width:120px; height:120px; object-fit:cover; border-radius:10px; margin-top:8px;">
+    <label class="field-label" style="margin-top:8px;">Orientation du personnage</label>
+    <select id="v2vOrientation">
+      <option value="video" selected>Comme dans la vidéo</option>
+      <option value="image">Comme dans l'image</option>
+    </select>
+  </div>
+
+  <label class="field-label" style="margin-top:12px;">Prompt</label>
+  <textarea id="v2vPrompt" placeholder="Décris la nouvelle vidéo ou ce qui doit changer."></textarea>
+
+  <div class="row" style="margin-top:8px;">
+    <div>
+      <label class="field-label">Durée (s)</label>
+      <select id="v2vDuration">
+        <option value="5" selected>5</option>
+        <option value="10">10</option>
+        <option value="15">15</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label">Résolution</label>
+      <select id="v2vResolution">
+        <option value="720p" selected>720p</option>
+        <option value="1080p">1080p</option>
+      </select>
+    </div>
+  </div>
+  <label class="field-label" style="margin-top:8px;">Filtre de contenu (NSFW checker)</label>
+  <select id="v2vNsfw">
+    <option value="true" selected>Activé</option>
+    <option value="false">Désactivé</option>
+  </select>
+
+  <button class="generate-btn" id="v2vGenerateBtn" style="margin-top:12px;">Générer la vidéo</button>
+  <div id="v2vStatus"></div>
+
+  <div id="v2vResultWrap" style="display:none; margin-top:14px;">
+    <video id="v2vResultPlayer" controls playsinline style="width:100%; border-radius:10px; border:1px solid var(--border); background:#0e0d0a;"></video>
+    <div class="result-actions">
+      <a id="v2vDownloadLink" href="#" download="SeedreamStudio/video.mp4">Télécharger</a>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Historique Vidéo→Vidéo</h2>
+  <div id="historyListV2V"></div>
+  <div class="empty-hint" id="historyEmptyHintV2V">Aucune vidéo générée pour l'instant.</div>
 </section>
 
 </div>
@@ -2016,6 +2106,7 @@
       const retryBtn = document.createElement("button");
       retryBtn.textContent = "Réessayer";
       retryBtn.addEventListener("click", () => {
+        if (entry.isV2V) { $("v2vPrompt").value = entry.prompt || ""; switchTab("v2v"); $("v2vSection").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
         $("videoPrompt").value = entry.prompt || "";
         switchTab("video");
         $("videoSection").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2169,7 +2260,8 @@
     const list = getHistory();
     renderHistoryInto("historyListTxt2Img", "historyEmptyHintTxt2Img", list.filter(e => e.isTxt2Img));
     renderHistoryInto("historyListGen", "historyEmptyHintGen", list.filter(e => !e.isCharacter && !e.isVideo && !e.isTxt2Img));
-    renderHistoryInto("historyListVideo", "historyEmptyHintVideo", list.filter(e => e.isVideo));
+    renderHistoryInto("historyListVideo", "historyEmptyHintVideo", list.filter(e => e.isVideo && !e.isV2V));
+    renderHistoryInto("historyListV2V", "historyEmptyHintV2V", list.filter(e => e.isV2V));
     renderHistoryInto("historyListChar", "historyEmptyHintChar", list.filter(e => e.isCharacter));
   }
 
@@ -3366,6 +3458,42 @@
     };
     if (imageUrls.length) input.reference_image_urls = imageUrls;
     return { model: model, input: input };
+  }
+
+  // Video-to-video bodies. Wan 2.6 V2V and Kling 2.6 Motion Control are documented on kie.ai;
+  // any other ID uses the Wan-style schema with video_urls.
+  function snapWanDuration(sec) {
+    const allowed = [5, 10, 15];
+    return allowed.reduce((best, d) => Math.abs(d - sec) < Math.abs(best - sec) ? d : best, 5);
+  }
+  function buildV2VBody(model, prompt, videoUrls, imageUrl, o) {
+    const res = String(o.resolution || "720p").toLowerCase();
+    if (model === "kling-2.6/motion-control") {
+      return { model: model, input: { prompt: prompt, input_urls: imageUrl ? [imageUrl] : [], video_urls: videoUrls.slice(0, 1), mode: res === "1080p" ? "1080p" : "720p", character_orientation: o.orientation || "video" } };
+    }
+    if (model === "wan/2-6-video-to-video") {
+      return { model: model, input: { prompt: prompt, video_urls: videoUrls.slice(0, 3), duration: String(snapWanDuration(parseInt(o.duration, 10) || 5)), resolution: res === "1080p" ? "1080p" : "720p", multi_shots: false, nsfw_checker: !!o.nsfw } };
+    }
+    return { model: model, input: { prompt: prompt, video_urls: videoUrls, duration: parseInt(o.duration, 10) || 5, resolution: o.resolution || "720P", aspect_ratio: o.aspect || "16:9", audio: !!o.audio, nsfw_checker: !!o.nsfw } };
+  }
+  function videoExt(blob) {
+    const t = (blob && blob.type || "").toLowerCase();
+    if (t.indexOf("quicktime") >= 0) return "mov";
+    if (t.indexOf("matroska") >= 0) return "mkv";
+    return "mp4";
+  }
+  async function uploadVideoBlob(blob, apiKey, prefix) {
+    const dataUrl = await blobToDataUrlRaw(blob);
+    const res = await fetchWithTimeout("https://kieai.redpandaai.co/api/file-base64-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey },
+      body: JSON.stringify({ base64Data: dataUrl, uploadPath: "videos/seedream-studio", fileName: (prefix || "video") + "-" + Date.now() + "." + videoExt(blob) })
+    }, 240000);
+    const raw = await res.text();
+    let data;
+    try { data = JSON.parse(raw); } catch (e) { throw new Error("Réponse inattendue (HTTP " + res.status + ") : " + raw.slice(0, 200)); }
+    if (!res.ok || data.code !== 200 || !data.data) throw new Error(data.msg || data.message || ("HTTP " + res.status));
+    return data.data.downloadUrl;
   }
 
   function buildI2IBody(modelKey, prompt, imageUrls, aspectRatio, quality, outputFormat, nsfwChecker) {
@@ -5021,12 +5149,14 @@
     $("tabTxt2Img").style.display = tab === "txt2img" ? "block" : "none";
     $("tabGeneration").style.display = tab === "generation" ? "block" : "none";
     $("tabVideo").style.display = tab === "video" ? "block" : "none";
+    $("tabV2V").style.display = tab === "v2v" ? "block" : "none";
     $("tabCharacters").style.display = tab === "characters" ? "block" : "none";
     $("tabPose").style.display = tab === "pose" ? "block" : "none";
     $("tabFilm").style.display = tab === "film" ? "block" : "none";
     $("tabBtnTxt2Img").classList.toggle("active", tab === "txt2img");
     $("tabBtnGeneration").classList.toggle("active", tab === "generation");
     $("tabBtnVideo").classList.toggle("active", tab === "video");
+    $("tabBtnV2V").classList.toggle("active", tab === "v2v");
     $("tabBtnCharacters").classList.toggle("active", tab === "characters");
     $("tabBtnPose").classList.toggle("active", tab === "pose");
     $("tabBtnFilm").classList.toggle("active", tab === "film");
@@ -5036,9 +5166,144 @@
   $("tabBtnTxt2Img").addEventListener("click", () => switchTab("txt2img"));
   $("tabBtnGeneration").addEventListener("click", () => switchTab("generation"));
   $("tabBtnVideo").addEventListener("click", () => switchTab("video"));
+  $("tabBtnV2V").addEventListener("click", () => switchTab("v2v"));
   $("tabBtnCharacters").addEventListener("click", () => switchTab("characters"));
   $("tabBtnPose").addEventListener("click", () => switchTab("pose"));
   $("tabBtnFilm").addEventListener("click", () => switchTab("film"));
+
+  // ---------- Vidéo → Vidéo ----------
+  let v2vVideos = [];   // { name, size, url, previewUrl, status }
+  let v2vImage = null;  // { url, previewUrl }
+  function v2vModelId() { return $("v2vModel").value === "custom" ? $("v2vModelCustom").value.trim() : $("v2vModel").value; }
+  function setV2VStatus(msg, kind) { const el = $("v2vStatus"); el.textContent = msg; el.className = kind || ""; }
+  function updateV2VUi() {
+    const m = $("v2vModel").value;
+    $("v2vModelCustomWrap").style.display = m === "custom" ? "block" : "none";
+    $("v2vImageBlock").style.display = m === "kling-2.6/motion-control" ? "block" : "none";
+    $("v2vLimit").textContent = m === "kling-2.6/motion-control" ? "(1 vidéo, 3 à 30 s, 100 Mo max)" : "(3 vidéos max, 10 Mo chacune)";
+    $("v2vDuration").disabled = m === "kling-2.6/motion-control";
+  }
+  const V2V_INFO = {
+    "wan/2-6-video-to-video": "Wan 2.6 Vidéo→Vidéo : tu donnes une à trois vidéos de référence (MP4, MOV ou MKV, 10 Mo max chacune) ; il crée une nouvelle vidéo qui reprend le sujet de la vidéo source, dans la scène que décrit ton prompt. L'audio est généré.",
+    "kling-2.6/motion-control": "Kling 2.6 Motion Control : tu donnes une image (le sujet) et une vidéo (le mouvement, 3 à 30 s) ; il fait reproduire le mouvement de la vidéo par le sujet de l'image. L'audio de la vidéo source peut être conservé. Il faut que la tête, les épaules et le torse soient bien visibles."
+  };
+  function renderV2VVideos() {
+    const wrap = $("v2vVideoList");
+    wrap.innerHTML = "";
+    v2vVideos.forEach((v, k) => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex; gap:8px; align-items:center; margin-bottom:8px;";
+      const vid = document.createElement("video");
+      vid.src = v.previewUrl; vid.muted = true; vid.playsInline = true; vid.controls = true;
+      vid.style.cssText = "width:110px; height:80px; object-fit:cover; border-radius:8px; background:#0e0d0a;";
+      const info = document.createElement("div");
+      info.style.cssText = "flex:1; font-size:13px; word-break:break-all;";
+      info.textContent = v.name + " (" + (v.size / 1048576).toFixed(1) + " Mo) — " + (v.status || "");
+      const del = document.createElement("button");
+      del.type = "button"; del.textContent = "×";
+      del.addEventListener("click", () => { URL.revokeObjectURL(v.previewUrl); v2vVideos.splice(k, 1); renderV2VVideos(); });
+      row.appendChild(vid); row.appendChild(info); row.appendChild(del);
+      wrap.appendChild(row);
+    });
+  }
+  $("v2vModel").addEventListener("change", updateV2VUi);
+  $("v2vModelInfoBtn").addEventListener("click", () => {
+    const el = $("v2vModelInfo");
+    el.innerHTML = "";
+    Object.keys(V2V_INFO).forEach(k => { const d = document.createElement("div"); d.style.marginBottom = "8px"; d.textContent = V2V_INFO[k]; el.appendChild(d); });
+    el.style.display = el.style.display === "none" ? "block" : "none";
+  });
+  $("v2vVideoFile").addEventListener("change", async () => {
+    const files = Array.from($("v2vVideoFile").files || []);
+    $("v2vVideoFile").value = "";
+    const apiKey = $("apiKey").value.trim();
+    if (!files.length) return;
+    if (!apiKey) { $("v2vUploadStatus").textContent = "Entre ta clé API avant d'ajouter une vidéo."; return; }
+    const kling = $("v2vModel").value === "kling-2.6/motion-control";
+    const maxCount = kling ? 1 : 3;
+    const maxBytes = kling ? 100 * 1048576 : 10 * 1048576;
+    for (const f of files) {
+      if (v2vVideos.length >= maxCount) { $("v2vUploadStatus").textContent = "Maximum " + maxCount + " vidéo(s) pour ce modèle."; break; }
+      if (f.size > maxBytes) { $("v2vUploadStatus").textContent = "« " + f.name + " » fait " + (f.size / 1048576).toFixed(1) + " Mo : limite " + (maxBytes / 1048576) + " Mo pour ce modèle. Raccourcis ou compresse la vidéo."; continue; }
+      const item = { name: f.name, size: f.size, url: null, previewUrl: URL.createObjectURL(f), status: "envoi à kie.ai…" };
+      v2vVideos.push(item);
+      renderV2VVideos();
+      try {
+        item.url = await uploadVideoBlob(f, apiKey, "v2v");
+        item.status = "prête ✅";
+        $("v2vUploadStatus").textContent = "";
+      } catch (e) {
+        v2vVideos = v2vVideos.filter(x => x !== item);
+        URL.revokeObjectURL(item.previewUrl);
+        $("v2vUploadStatus").textContent = "Envoi impossible : " + (e.message || e);
+      }
+      renderV2VVideos();
+    }
+  });
+  $("v2vImageFile").addEventListener("change", async () => {
+    const f = $("v2vImageFile").files[0];
+    $("v2vImageFile").value = "";
+    if (!f) return;
+    const apiKey = $("apiKey").value.trim();
+    if (!apiKey) { $("v2vUploadStatus").textContent = "Entre ta clé API avant d'ajouter une image."; return; }
+    try {
+      $("v2vUploadStatus").textContent = "Envoi de l'image…";
+      const url = await uploadDataUrl(await blobToJpegDataUrl(f), apiKey, "v2v-img");
+      if (v2vImage) URL.revokeObjectURL(v2vImage.previewUrl);
+      v2vImage = { url: url, previewUrl: URL.createObjectURL(f) };
+      $("v2vImagePreview").src = v2vImage.previewUrl;
+      $("v2vImagePreview").style.display = "block";
+      $("v2vUploadStatus").textContent = "";
+    } catch (e) { $("v2vUploadStatus").textContent = "Image non envoyée : " + (e.message || e); }
+  });
+  $("v2vGenerateBtn").addEventListener("click", async () => {
+    const apiKey = $("apiKey").value.trim();
+    const prompt = $("v2vPrompt").value.trim();
+    const model = v2vModelId();
+    const kling = model === "kling-2.6/motion-control";
+    if (!apiKey) { setV2VStatus("Entre ta clé API.", "err"); return; }
+    if (!model) { setV2VStatus("Indique l'ID du modèle.", "err"); return; }
+    const ready = v2vVideos.filter(v => v.url);
+    if (!ready.length) { setV2VStatus("Ajoute au moins une vidéo source (attends qu'elle soit « prête »).", "err"); return; }
+    if (kling && !v2vImage) { setV2VStatus("Motion Control demande aussi une image du sujet.", "err"); return; }
+    if (!prompt) { setV2VStatus("Entre un prompt.", "err"); return; }
+    const btn = $("v2vGenerateBtn");
+    btn.disabled = true; btn.classList.add("working"); btn.textContent = "Envoi...";
+    setV2VStatus("Envoi de la tâche...");
+    const body = buildV2VBody(model, prompt, ready.map(v => v.url), v2vImage && v2vImage.url, {
+      duration: $("v2vDuration").value, resolution: $("v2vResolution").value,
+      nsfw: $("v2vNsfw").value === "true", orientation: $("v2vOrientation").value, audio: true, aspect: "16:9"
+    });
+    let taskId = null;
+    const startedAt = Date.now();
+    try {
+      const res = await fetch("https://api.kie.ai/api/v1/jobs/createTask", {
+        method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey }, body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.code !== 200) throw new Error(data.msg || "Échec de la création de la tâche");
+      taskId = data.data.taskId;
+      addHistoryEntry({ taskId: taskId, prompt: prompt, timestamp: startedAt, status: "pending", resultUrl: null, isVideo: true, isV2V: true, videoModel: model });
+      setV2VStatus("Tâche envoyée — suis-la dans l'historique Vidéo→Vidéo ci-dessous.", "ok");
+    } catch (err) {
+      setV2VStatus("Erreur : " + err.message, "err");
+      btn.disabled = false; btn.classList.remove("working"); btn.textContent = "Générer la vidéo";
+      return;
+    }
+    btn.disabled = false; btn.classList.remove("working"); btn.textContent = "Générer la vidéo";
+    pollTask(taskId, apiKey, () => {}, 300).then(async (resultUrl) => {
+      $("v2vResultPlayer").src = resultUrl;
+      $("v2vDownloadLink").href = resultUrl;
+      $("v2vDownloadLink").download = downloadFilename("mp4");
+      $("v2vResultWrap").style.display = "block";
+      updateHistoryEntry(taskId, { status: "success", resultUrl: resultUrl });
+      await checkBalance();
+    }).catch((err) => {
+      if (err.message === "NETWORK_LOST" || err.message === "TIMEOUT") return; // stays pending, picked up later
+      updateHistoryEntry(taskId, { status: "fail", failReason: err.message || "" });
+    });
+  });
+  updateV2VUi();
 
   // ---------- Film long : plusieurs plans Wan enchaînés ----------
   const STORAGE_FILM = "seedream_film";
@@ -5048,7 +5313,7 @@
   const filmProgress = {};
 
   function newFilmShot(seconds) {
-    return { prompt: "", seconds: seconds || 10, status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0, imgPrompt: "", imgUrl: null, imgAt: 0, imgLocal: false, imgStatus: "idle", imgNote: "" };
+    return { prompt: "", seconds: seconds || 10, status: "idle", taskId: null, resultUrl: null, failReason: "", note: "", local: false, lastFrameUrl: null, lastFrameAt: 0, imgPrompt: "", imgUrl: null, imgAt: 0, imgLocal: false, imgStatus: "idle", imgNote: "", v2v: false, srcPrev: false, srcUrl: null, srcAt: 0, srcLocal: false, srcName: "", srcSize: 0 };
   }
   // Splits `total` seconds into `n` clips of 2-30 s each (as even as possible).
   function splitDurations(total, n) {
@@ -5207,6 +5472,32 @@
       }
     }
     return refs;
+  }
+
+  // --- vidéo source d'un plan Vidéo→Vidéo ---
+  function filmSrcKey(i) { return "filmsrc:" + film.id + ":" + i; }
+  function filmForgetSrc(i) { idbDelete(filmSrcKey(i)).catch(() => {}); }
+  async function ensureFilmSrcUrl(i, apiKey) {
+    const s = film.shots[i];
+    if (s.srcUrl && Date.now() - (s.srcAt || 0) < 2 * 24 * 3600 * 1000) return s.srcUrl;
+    const blob = await idbGet(filmSrcKey(i));
+    if (!blob) { if (s.srcUrl) return s.srcUrl; throw new Error("vidéo source introuvable"); }
+    const url = await uploadVideoBlob(blob, apiKey, "film-src");
+    s.srcUrl = url; s.srcAt = Date.now(); saveFilm();
+    return url;
+  }
+  async function filmPrevClipBlob(i) {
+    const prev = film.shots[i - 1];
+    if (!prev || prev.status !== "success") throw new Error("le plan précédent n'est pas terminé");
+    let blob = null;
+    try { blob = await idbGet(filmClipKey(i - 1)); } catch (e) { blob = null; }
+    if (!blob && prev.resultUrl) {
+      const r = await fetch(prev.resultUrl, { referrerPolicy: "no-referrer" });
+      if (!r.ok) throw new Error("clip du plan précédent inaccessible (HTTP " + r.status + ")");
+      blob = await r.blob();
+    }
+    if (!blob) throw new Error("clip du plan précédent introuvable");
+    return blob;
   }
 
   // --- plan reference images (made with Seedream, kept inside the app) ---
@@ -5398,6 +5689,13 @@
     for (const r of (film.refImages || [])) {
       try { const blob = await idbGet(filmRefKey(r)); if (blob) await idbPut("sbref:" + id + ":" + r.id, blob); } catch (e) { /* ignore */ }
     }
+    for (let i = 0; i < film.shots.length; i++) {
+      const t = snap.shots[i];
+      t.srcUrl = null; t.srcAt = 0;
+      if (film.shots[i].srcLocal) {
+        try { const blob = await idbGet(filmSrcKey(i)); if (blob) await idbPut("sbsrc:" + id + ":" + i, blob); else t.srcLocal = false; } catch (e) { t.srcLocal = false; }
+      }
+    }
     const list = getStoryboards();
     list.push({ id: id, name: name, savedAt: Date.now(), film: snap });
     if (!setStoryboards(list)) {
@@ -5409,7 +5707,7 @@
   async function loadStoryboard(id) {
     const sb = getStoryboards().find(x => x.id === id);
     if (!sb) return false;
-    film.shots.forEach((s, i) => { filmForgetClip(i); filmForgetImg(i); });
+    film.shots.forEach((s, i) => { filmForgetClip(i); filmForgetImg(i); filmForgetSrc(i); });
     (film.refImages || []).forEach(filmForgetRef);
     const f = JSON.parse(JSON.stringify(sb.film));
     f.id = "film" + Date.now();
@@ -5426,6 +5724,11 @@
     for (const r of (film.refImages || [])) {
       try { const blob = await idbGet("sbref:" + id + ":" + r.id); if (blob) await idbPut(filmRefKey(r), blob); } catch (e) { /* ignore */ }
     }
+    for (let i = 0; i < film.shots.length; i++) {
+      if (film.shots[i].srcLocal) {
+        try { const blob = await idbGet("sbsrc:" + id + ":" + i); if (blob) await idbPut(filmSrcKey(i), blob); else film.shots[i].srcLocal = false; } catch (e) { film.shots[i].srcLocal = false; }
+      }
+    }
     saveFilm();
     $("filmPlayer").removeAttribute("src");
     $("filmPlayInfo").textContent = "";
@@ -5439,6 +5742,7 @@
     const n = list[k].film.shots.length;
     for (let i = 0; i < n; i++) idbDelete("sbimg:" + id + ":" + i).catch(() => {});
     (list[k].film.refImages || []).forEach(r => idbDelete("sbref:" + id + ":" + r.id).catch(() => {}));
+    for (let i = 0; i < n; i++) idbDelete("sbsrc:" + id + ":" + i).catch(() => {});
     list.splice(k, 1);
     setStoryboards(list);
   }
@@ -5536,7 +5840,39 @@
   async function filmRunShot(i, refs, apiKey, model) {
     const s = film.shots[i];
     try {
-      if (!(s.status === "running" && s.taskId)) {
+      if (!(s.status === "running" && s.taskId) && s.v2v) {
+        const vmodel = film.v2vModel === "custom" ? (film.v2vCustom || "").trim() : (film.v2vModel || "wan/2-6-video-to-video");
+        if (!vmodel) throw new Error("indique l'ID du modèle Vidéo→Vidéo");
+        const wan = vmodel === "wan/2-6-video-to-video";
+        filmProgress[i] = "Préparation de la vidéo source…";
+        refreshFilmShot(i);
+        let srcUrl = null;
+        if (s.srcPrev) {
+          if (i === 0) throw new Error("le premier plan n'a pas de plan précédent");
+          const blob = await filmPrevClipBlob(i);
+          if (wan && blob.size > 10 * 1048576) throw new Error("le clip du plan précédent fait " + (blob.size / 1048576).toFixed(1) + " Mo : Wan 2.6 Vidéo→Vidéo accepte 10 Mo maximum. Utilise 720p ou une durée plus courte pour ce plan précédent.");
+          srcUrl = await uploadVideoBlob(blob, apiKey, "film-prev");
+        } else if (s.srcLocal || s.srcUrl) {
+          srcUrl = await ensureFilmSrcUrl(i, apiKey);
+        }
+        if (!srcUrl) throw new Error("ajoute une vidéo source à ce plan (ou coche « plan précédent »)");
+        let imgUrl = null;
+        if (vmodel === "kling-2.6/motion-control") {
+          if (s.imgUrl || s.imgLocal) { try { imgUrl = await ensureFilmShotImageUrl(i, apiKey); } catch (e) { imgUrl = null; } }
+          if (!imgUrl && refs.length) imgUrl = refs[0].url;
+          if (!imgUrl) throw new Error("Motion Control demande une image du sujet : crée l'image du plan ou coche un personnage");
+        }
+        const vPrompt = [film.bible.trim() ? "Contexte commun à tous les plans du film : " + film.bible.trim() : "", "Plan " + (i + 1) + " sur " + film.shots.length + " d'un même film continu. " + s.prompt.trim()].filter(Boolean).join("\n\n");
+        const vbody = buildV2VBody(vmodel, vPrompt, [srcUrl], imgUrl, { duration: s.seconds, resolution: film.resolution, nsfw: film.nsfw === "true", audio: film.audio === "true", aspect: film.aspect === "adaptive" ? "16:9" : film.aspect });
+        filmProgress[i] = "Envoi du plan…";
+        refreshFilmShot(i);
+        s.taskId = await filmCreateTask(vbody, apiKey);
+        s.status = "running";
+        s.failReason = "";
+        s.note = wan ? "Vidéo→Vidéo : durée arrondie à " + snapWanDuration(s.seconds) + " s." : "Vidéo→Vidéo (Motion Control).";
+        saveFilm();
+        refreshFilmShot(i);
+      } else if (!(s.status === "running" && s.taskId)) {
         let refList = refs.slice();
         let note = "";
         let planImg = null;
@@ -5687,6 +6023,7 @@
     st.className = "film-shot-status film-run-status" + (s.status === "fail" ? " err" : s.status === "success" ? " ok" : "");
     const locked = s.status === "running";
     row.querySelector(".film-prompt").disabled = locked;
+    row.querySelector(".film-type").disabled = locked;
     row.querySelector(".film-sec").disabled = locked;
     const ist = row.querySelector(".film-img-status");
     ist.textContent = s.imgStatus === "running" ? "⏳ Création de l'image… " + (s.imgNote || "") : (s.imgNote || (s.imgUrl || s.imgLocal ? "✅ Image prête : elle sert de départ à ce plan." : ""));
@@ -5820,7 +6157,53 @@
       actions.appendChild(dl);
 
       row.appendChild(head);
+      const typeSel = document.createElement("select");
+      typeSel.className = "film-type";
+      typeSel.style.marginTop = "6px";
+      [["i2v", "Type : Image → Vidéo (par défaut)"], ["v2v", "Type : Vidéo → Vidéo"]].forEach(o => { const op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; typeSel.appendChild(op); });
+      typeSel.value = s.v2v ? "v2v" : "i2v";
+      const v2vBox = document.createElement("div");
+      v2vBox.style.cssText = "margin-top:6px; padding:8px; border:1px solid var(--border); border-radius:10px; display:" + (s.v2v ? "block" : "none") + ";";
+      const prevLab = document.createElement("label");
+      prevLab.style.cssText = "display:" + (i > 0 ? "flex" : "none") + "; gap:8px; align-items:center; font-size:13px;";
+      const prevChk = document.createElement("input");
+      prevChk.type = "checkbox"; prevChk.className = "film-src-prev"; prevChk.checked = !!s.srcPrev;
+      prevLab.appendChild(prevChk);
+      prevLab.appendChild(document.createTextNode("Utiliser la vidéo du plan précédent comme source"));
+      const srcFile = document.createElement("input");
+      srcFile.type = "file"; srcFile.accept = "video/*"; srcFile.className = "film-src-file"; srcFile.style.marginTop = "6px";
+      const srcInfo = document.createElement("div");
+      srcInfo.className = "film-shot-status film-src-info";
+      const srcDel = document.createElement("button");
+      srcDel.type = "button"; srcDel.textContent = "🗑️ Retirer la vidéo source"; srcDel.className = "film-src-del";
+      const updSrc = () => {
+        srcInfo.textContent = s.srcPrev ? "Source : vidéo du plan précédent." : (s.srcLocal || s.srcUrl) ? "Source : " + (s.srcName || "vidéo") + " (" + ((s.srcSize || 0) / 1048576).toFixed(1) + " Mo)." : "Aucune vidéo source : ajoute-en une ou coche le plan précédent.";
+        srcDel.style.display = (s.srcLocal || s.srcUrl) ? "" : "none";
+      };
+      typeSel.addEventListener("change", () => { s.v2v = typeSel.value === "v2v"; v2vBox.style.display = s.v2v ? "block" : "none"; saveFilm(); updSrc(); });
+      prevChk.addEventListener("change", () => { s.srcPrev = prevChk.checked; saveFilm(); updSrc(); });
+      srcFile.addEventListener("change", async () => {
+        const f = srcFile.files[0];
+        srcFile.value = "";
+        if (!f) return;
+        if (f.size > 100 * 1048576) { srcInfo.textContent = "Vidéo trop lourde (100 Mo max)."; return; }
+        try {
+          await idbPut(filmSrcKey(i), f);
+          Object.assign(s, { srcLocal: true, srcUrl: null, srcAt: 0, srcName: f.name, srcSize: f.size, srcPrev: false });
+          prevChk.checked = false;
+          saveFilm(); updSrc();
+        } catch (e) { srcInfo.textContent = "Vidéo non enregistrée : " + (e.message || e); }
+      });
+      srcDel.addEventListener("click", () => {
+        filmForgetSrc(i);
+        Object.assign(s, { srcLocal: false, srcUrl: null, srcAt: 0, srcName: "", srcSize: 0 });
+        saveFilm(); updSrc();
+      });
+      v2vBox.appendChild(prevLab); v2vBox.appendChild(srcFile); v2vBox.appendChild(srcInfo); v2vBox.appendChild(srcDel);
+      updSrc();
       row.appendChild(ta);
+      row.appendChild(typeSel);
+      row.appendChild(v2vBox);
       row.appendChild(imgLab);
       row.appendChild(ita);
       row.appendChild(imgActions);
@@ -5846,7 +6229,7 @@
           return;
         }
       }
-      for (let i = n; i < film.shots.length; i++) { filmForgetClip(i); filmForgetImg(i); }
+      for (let i = n; i < film.shots.length; i++) { filmForgetClip(i); filmForgetImg(i); filmForgetSrc(i); }
       film.shots.length = n;
     }
     while (film.shots.length < n) film.shots.push(newFilmShot());
@@ -5924,6 +6307,9 @@
     if (!film.refMode) film.refMode = "chars";
     if (!Array.isArray(film.refImages)) film.refImages = [];
     $("filmRefMode").value = film.refMode;
+    $("filmV2VModel").value = film.v2vModel || "wan/2-6-video-to-video";
+    $("filmV2VCustom").value = film.v2vCustom || "";
+    $("filmV2VCustomWrap").style.display = $("filmV2VModel").value === "custom" ? "block" : "none";
     $("filmImgQuality").value = film.imgQuality || "high";
     $("filmImgFormat").value = film.imgFormat || "png";
     $("filmImgAspect").value = film.imgAspect || "";
@@ -5966,7 +6352,7 @@
   $("filmNewBtn").addEventListener("click", () => {
     if (filmRunning) { setFilmStatus("Attends la fin de la génération en cours.", "err"); return; }
     if (!confirm("Effacer ce film (plans, prompts, images et vidéos enregistrées dans l'app) et en commencer un nouveau ?")) return;
-    film.shots.forEach((s, i) => { filmForgetClip(i); filmForgetImg(i); });
+    film.shots.forEach((s, i) => { filmForgetClip(i); filmForgetImg(i); filmForgetSrc(i); });
     (film.refImages || []).forEach(filmForgetRef);
     film = newFilm();
     saveFilm();
@@ -6105,11 +6491,11 @@
   }
   let filmLlmBusy = false;
   const FILM_LLM_INSTR_DEFAULT =
-    "Tu es un scénariste-réalisateur. À partir du scénario ci-dessous, découpe le film en EXACTEMENT {N} plans consécutifs (durées : {DURS}).\n" +
+    "Tu es un scénariste-réalisateur et un expert du prompting pour Wan 3.0, un modèle de génération vidéo qui reçoit une image de départ (la première image du plan) et un prompt. À partir du scénario ci-dessous, découpe le film en EXACTEMENT {N} plans consécutifs (durées : {DURS}).\n" +
     "Pour chaque plan, écris :\n" +
-    "- \"action\" : le prompt VIDÉO du plan : ce qui se passe pendant la durée du plan (actions, déplacements, émotions, dialogues ou sons si le scénario en parle) et le mouvement de caméra. Ne décris que ce qui tient dans la durée du plan.\n" +
-    "- \"image\" : le prompt de la PREMIÈRE IMAGE du plan : uniquement le cadrage, l'angle de caméra, la position et la pose des personnages et l'action figée à cet instant.\n" +
-    "RÈGLES STRICTES : n'invente AUCUN détail visuel. Ne mentionne aucune couleur, aucun vêtement, aucun lieu ou décor, aucune lumière, aucun physique ni accessoire, sauf s'ils sont écrits explicitement dans le scénario (dans ce cas, reprends-les tels quels). L'apparence des personnages, les décors et le style sont gérés ailleurs, par des images de référence : désigne les personnages par leur nom ou par les termes du scénario, sans les décrire. Reste fidèle au scénario, sans ajouter d'événements.\n" +
+    "- \"action\" : le prompt VIDÉO Wan 3.0 du plan. Wan part de l'image de départ : ne la re-décris pas, décris ce qui BOUGE. Écris en phrases courtes et concrètes, au présent, dans cet ordre : (1) type de plan et mouvement de caméra précis (plan fixe, travelling avant, panoramique lent, caméra à l'épaule, plongée, contre-plongée…) ; (2) l'action du sujet en séquence chronologique avec repères de temps adaptés à la durée du plan (« au début… puis… à la fin… ») ; (3) l'intensité et le rythme du mouvement (lent, vif, saccadé, fluide) ; (4) les émotions visibles (regard, expression, respiration) ; (5) le son, seulement si le scénario en parle : dialogues entre guillemets avec le nom de la personne qui parle, bruitages, musique. Une seule action principale par plan, réalisable dans sa durée, sans coupe de montage à l'intérieur du plan. Entre 60 et 120 mots.\n" +
+    "- \"image\" : le prompt de la PREMIÈRE IMAGE du plan, pour le générateur d'images : uniquement le cadrage, l'angle de caméra, la position et la pose des personnages et l'action figée à cet instant.\n" +
+    "RÈGLES STRICTES : n'invente AUCUN détail visuel. Ne mentionne aucune couleur, aucun vêtement, aucun lieu ou décor, aucune lumière, aucun physique ni accessoire, sauf s'ils sont écrits explicitement dans le scénario (dans ce cas, reprends-les tels quels). L'apparence des personnages, les décors et le style sont gérés ailleurs, par des images de référence : désigne les personnages par leur nom ou par les termes du scénario, sans les décrire. Reste fidèle au scénario, sans ajouter d'événements. Tu peux en revanche être très précis sur les mouvements, la caméra, le rythme et les émotions : c'est là que tu apportes de la valeur.\n" +
     "Écris tous les prompts en {LANG}.\n" +
     "Ajoute aussi \"bible\" : reprise du style ou de l'ambiance générale SEULEMENT s'ils sont écrits dans le scénario ; sinon une chaîne vide.";
   $("filmLlmInstr").addEventListener("input", () => { film.llmInstr = $("filmLlmInstr").value; saveFilm(); });
@@ -6123,6 +6509,8 @@
   });
   $("filmLlmCustom").addEventListener("input", () => { film.llmCustom = $("filmLlmCustom").value; saveFilm(); });
   $("filmLlmBtn").addEventListener("click", filmGeneratePlans);
+  $("filmV2VModel").addEventListener("change", () => { film.v2vModel = $("filmV2VModel").value; $("filmV2VCustomWrap").style.display = film.v2vModel === "custom" ? "block" : "none"; saveFilm(); });
+  $("filmV2VCustom").addEventListener("input", () => { film.v2vCustom = $("filmV2VCustom").value; saveFilm(); });
   $("filmImgQuality").addEventListener("change", () => { film.imgQuality = $("filmImgQuality").value; saveFilm(); });
   $("filmImgFormat").addEventListener("change", () => { film.imgFormat = $("filmImgFormat").value; saveFilm(); });
   $("filmImgAspect").addEventListener("change", () => { film.imgAspect = $("filmImgAspect").value; saveFilm(); });
