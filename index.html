@@ -785,12 +785,28 @@
     padding: 8px 6px;
     font-size: 12px;
   }
+  #asFab { position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); width:54px; height:54px; border-radius:50%; background:var(--accent); color:#fff; border:none; font-size:24px; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(0,0,0,.45); z-index:50; display:flex; }
+  #asPanel { position:fixed; left:0; right:0; bottom:0; height:78vh; background:var(--panel); border-top:1px solid var(--border); border-radius:18px 18px 0 0; z-index:60; display:none; flex-direction:column; padding:10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow:0 -6px 24px rgba(0,0,0,.5); }
+  #asPanel .as-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  #asPanel .as-head strong { flex:1; font-size:15px; }
+  #asPanel .as-small { background:var(--panel-2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px 10px; font-size:13px; }
+  #asLog { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px 0; }
+  .as-msg { max-width:92%; padding:8px 11px; border-radius:12px; font-size:14px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
+  .as-user { align-self:flex-end; background:var(--accent-dim); }
+  .as-ai { align-self:flex-start; background:var(--panel-2); border:1px solid var(--border); }
+  .as-hint { color:var(--text-dim); font-size:13px; padding:8px; }
+  .as-apply-text { margin-top:8px; padding:8px; border:1px dashed var(--border); border-radius:8px; font-size:13px; max-height:220px; overflow:auto; }
+  .as-apply-btn { margin-top:6px; width:100%; background:var(--ok); color:#06130c; border:none; border-radius:8px; padding:9px; font-weight:700; font-size:13px; }
+  .as-remember { margin-top:6px; font-size:12px; color:var(--ok); }
+  #asPanel textarea { width:100%; }
+  #asInput { min-height:56px; max-height:120px; }
+  #asStatus { font-size:12px; min-height:16px; color:var(--text-dim); margin:4px 0; }
 </style>
 </head>
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v117</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v118</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1785,6 +1801,17 @@
   </div>
 </div>
 
+<button type="button" id="asFab" aria-label="Assistant IA">💬</button>
+<div id="asPanel">
+  <div class="as-head"><strong id="asTitle">💬 Assistant</strong><button type="button" class="as-small" id="asClear">Effacer</button><button type="button" class="as-small" id="asClose">Fermer ✕</button></div>
+  <div id="asLog"></div>
+  <details style="margin-top:4px;"><summary style="cursor:pointer; font-size:13px;">🧠 Préférences retenues (une par ligne, modifiables)</summary>
+    <textarea id="asPrefs" style="min-height:70px; margin-top:6px;" placeholder="Ex : j'aime les ambiances sombres et réalistes"></textarea>
+  </details>
+  <div id="asStatus"></div>
+  <textarea id="asInput" placeholder="Écris ton message… (ex : propose-moi un scénario de film d'action avec un dragon)"></textarea>
+  <button type="button" class="generate-btn" id="asSend" style="margin-top:6px;">Envoyer</button>
+</div>
 <script>
   const $ = id => document.getElementById(id);
 
@@ -5242,6 +5269,8 @@
     $("tabBtnPose").classList.toggle("active", tab === "pose");
     $("tabBtnFilm").classList.toggle("active", tab === "film");
     $("tabBtnFilmV").classList.toggle("active", tab === "filmv");
+    window.__tab = tab;
+    if ($("asPanel").style.display === "flex") asOpen(true);
     if (tab === "pose") initPoseEditor();
     if (tab === "film" || tab === "filmv") renderFilmChars();
   }
@@ -6861,7 +6890,9 @@
       const freeCtx = free
         ? "MODE LIBERTÉ CRÉATIVE (cette section remplace toute règle contraire ci-dessous, notamment « n'invente aucun détail ») : le texte de l'utilisateur n'est qu'une IDÉE de départ. Tu es libre d'inventer l'histoire complète : structure en début / montée en tension / apogée / fin, scènes, lieux, décors, moment de la journée, météo, lumière, ambiance, événements, rebondissements, créatures, objets, mouvements de caméra et actions. Fais un film cohérent, spectaculaire et varié (alterne plans larges, plans moyens et gros plans), où chaque plan fait avancer l'histoire et s'enchaîne avec le précédent. Une seule exception : l'apparence des personnages de l'utilisateur (visage, corps, coiffure, vêtements) est gérée par ses images de référence, donc désigne-les par leur nom sans les décrire. Les autres personnages ou créatures que tu inventes, décris-les brièvement et de façon identique d'un plan à l'autre pour garder la cohérence. Dans chaque « image », écris tout le contexte de la scène que tu as inventé (lieu, décor, lumière, ambiance), car Seedream ne verra que ce texte.\n\n"
         : "";
-      const instruction = appCtx + freeCtx + instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
+      const prefsList = (lsGet(AS_PREFS_KEY) || "").split("\n").map(x => x.trim()).filter(Boolean);
+      const prefsCtx = prefsList.length ? "PRÉFÉRENCES DE L'UTILISATEUR (à respecter) :\n- " + prefsList.join("\n- ") + "\n\n" : "";
+      const instruction = appCtx + prefsCtx + freeCtx + instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
         "Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme : {\"synopsis\":\"...\",\"bible\":\"...\",\"shots\":[{\"resume\":\"...\",\"action\":\"...\",\"image\":\"...\"}, ...]} avec exactement " + n + " éléments dans \"shots\" (\"synopsis\" = en 2 à 4 phrases SIMPLES EN FRANÇAIS, l'histoire du film telle que tu l'as construite, pour que l'utilisateur comprenne ton idée ; \"resume\" = une phrase simple EN FRANÇAIS qui dit ce qui se passe dans ce plan, quel que soit le langage des prompts ; \"action\" = prompt vidéo du plan, \"image\" = prompt de l'image de départ du plan, \"bible\" = style ou ambiance générale seulement s'ils sont écrits dans le scénario, sinon une chaîne vide).\n\n" +
         (chars.length ? "Personnages (utilise seulement leurs noms) :\n" + chars.join("\n") + "\n\n" : "") +
         (film.bible.trim() ? "Contexte déjà défini par l'utilisateur (à respecter) : " + film.bible.trim() + "\n\n" : "") +
@@ -7020,6 +7051,155 @@
       renderHistory();
     }
   }, 2000);
+
+  // ---------- Assistant IA (discussion) disponible dans tous les onglets ----------
+  const AS_CHATS_KEY = "seedream_assistant_chats";
+  const AS_PREFS_KEY = "seedream_llm_prefs";
+  const AS_TABS = {
+    txt2img:    { label: "Texte → Image",  field: "t2iPrompt",     what: "le prompt d'une image créée par Seedream à partir de texte seul" },
+    generation: { label: "Image → Image",  field: "prompt",        what: "le prompt de modification d'image (Seedream édite des images de référence de l'utilisateur)" },
+    video:      { label: "Image → Vidéo",  field: "videoPrompt",   what: "le prompt d'une vidéo animée à partir d'une image de départ (modèles Kling, Wan, etc.)" },
+    v2v:        { label: "Vidéo → Vidéo",  field: "v2vPrompt",     what: "le prompt d'une transformation de vidéo existante (Wan 2.6, Kling motion control)" },
+    characters: { label: "Personnages",    field: null,            what: "la création de personnages récurrents (planches de visage et de corps)" },
+    pose:       { label: "Pose",           field: null,            what: "l'éditeur de pose d'un mannequin 3D" },
+    film:       { label: "Film images",    field: "filmScenario",  what: "le scénario d'un film fait de plans, chacun créé d'abord en image (Seedream) puis animé (Wan)" },
+    filmv:      { label: "Film vidéos",    field: "filmScenario",  what: "le scénario d'un film fait de plans, chacun étant une vidéo source transformée (vidéo → vidéo)" }
+  };
+  let asTab = "generation", asBusy = false;
+  function asLoadAll() { try { return JSON.parse(lsGet(AS_CHATS_KEY) || "{}") || {}; } catch (e) { return {}; } }
+  function asHistory() { return asLoadAll()[asTab] || []; }
+  function asSaveHistory(h) { const all = asLoadAll(); all[asTab] = h.slice(-30); lsSet(AS_CHATS_KEY, JSON.stringify(all)); }
+  function asRender() {
+    const log = $("asLog");
+    log.textContent = "";
+    const h = asHistory();
+    if (!h.length) {
+      const d = document.createElement("div");
+      d.className = "as-hint";
+      d.textContent = AS_TABS[asTab].field
+        ? "Dis-moi ce que tu veux. Je propose un texte, tu me dis quoi changer, et je l'applique dans le champ de l'onglet quand il te plaît."
+        : "Pose-moi une question sur cet onglet ou sur l'appli.";
+      log.appendChild(d);
+    }
+    h.forEach((m, idx) => {
+      const b = document.createElement("div");
+      b.className = "as-msg " + (m.role === "user" ? "as-user" : "as-ai");
+      const t = document.createElement("div");
+      t.textContent = m.content;
+      b.appendChild(t);
+      if (m.role === "assistant" && m.apply && AS_TABS[asTab].field) {
+        const pre = document.createElement("div");
+        pre.className = "as-apply-text";
+        pre.textContent = m.apply;
+        b.appendChild(pre);
+        const btn = document.createElement("button");
+        btn.type = "button"; btn.className = "as-apply-btn";
+        btn.textContent = "✅ Utiliser ce texte dans le champ";
+        btn.addEventListener("click", () => asApply(m.apply));
+        b.appendChild(btn);
+      }
+      if (m.remembered && m.remembered.length) {
+        const r = document.createElement("div");
+        r.className = "as-remember";
+        r.textContent = "🧠 Retenu : " + m.remembered.join(" ; ");
+        b.appendChild(r);
+      }
+      log.appendChild(b);
+    });
+    log.scrollTop = log.scrollHeight;
+  }
+  function asApply(text) {
+    const id = AS_TABS[asTab].field; if (!id) return;
+    const el = $(id); if (!el) return;
+    el.value = text;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    $("asStatus").textContent = "✅ Texte copié dans le champ « " + AS_TABS[asTab].label + " ».";
+    $("asStatus").style.color = "var(--ok)";
+  }
+  function asPrefs() { return ($("asPrefs").value || "").split("\n").map(x => x.trim()).filter(Boolean); }
+  function asAddPrefs(list) {
+    const cur = asPrefs(), added = [];
+    list.forEach(p => { p = String(p || "").trim(); if (p && !cur.some(c => c.toLowerCase() === p.toLowerCase())) { cur.push(p); added.push(p); } });
+    $("asPrefs").value = cur.join("\n");
+    lsSet(AS_PREFS_KEY, cur.join("\n"));
+    return added;
+  }
+  function asContext() {
+    const tabInfo = AS_TABS[asTab];
+    const lines = [
+      "CONTEXTE : tu es l'assistant intégré à « Seedream Studio », l'application personnelle de l'utilisateur pour créer des images et des vidéos par IA (via kie.ai : Seedream pour les images, Wan / Kling pour les vidéos). Tu parles avec lui en français, simplement et sans jargon inutile. Il est actuellement dans l'onglet « " + tabInfo.label + " » : " + tabInfo.what + "."
+    ];
+    if (tabInfo.field) {
+      const cur = ($(tabInfo.field).value || "").trim();
+      lines.push("Contenu actuel du champ de cet onglet : " + (cur ? "«\n" + cur.slice(0, 3000) + "\n»" : "(vide)"));
+      lines.push("Quand tu proposes ou modifies ce texte, mets le texte COMPLET et prêt à l'emploi dans \"apply\" (pas seulement les changements). Si tu ne proposes aucun texte, laisse \"apply\" vide. Écris les prompts d'image ou de vidéo en anglais sauf si l'utilisateur demande autre chose, ou en français si c'est un scénario de film.");
+    }
+    if (asTab === "film" || asTab === "filmv") {
+      const durs = film.shots.map((s, i) => "plan " + (i + 1) + " : " + s.seconds + " s").join(" ; ");
+      lines.push("Le film compte " + film.shots.length + " plans (" + durs + "). Ensuite l'utilisateur clique sur « Générer les plans » : un autre appel d'IA découpe ton scénario en plans. Réglage « Liberté de l'IA » : " + (film.llmFreedom === "free" ? "Libre (l'IA invente les scènes à partir d'une idée)" : "Fidèle (l'IA suit le scénario sans rien inventer)") + ". Si tu écris un scénario, adapte son niveau de détail à ce réglage et au nombre/durée des plans." + (film.chars.length ? " Personnages choisis : " + film.chars.join(", ") + " (leur apparence vient d'images de référence : ne la décris pas)." : ""));
+    }
+    const prefs = asPrefs();
+    if (prefs.length) lines.push("PRÉFÉRENCES DE L'UTILISATEUR (à respecter toujours) :\n- " + prefs.join("\n- "));
+    lines.push("MÉMOIRE : si l'utilisateur exprime une préférence durable (style, ton, ce qu'il aime ou déteste, une règle à retenir pour la suite), ajoute-la sous forme de phrase courte dans \"remember\". Ne mets rien dans \"remember\" pour une simple demande ponctuelle.");
+    lines.push("FORMAT DE RÉPONSE : réponds UNIQUEMENT avec du JSON valide : {\"reply\":\"ta réponse à l'utilisateur, courte et claire\",\"apply\":\"texte complet proposé pour le champ, ou chaîne vide\",\"remember\":[\"préférence durable\"]}");
+    return lines.join("\n\n");
+  }
+  async function asSend() {
+    if (asBusy) return;
+    const input = $("asInput"), msg = input.value.trim();
+    if (!msg) return;
+    const provider = llmProvider();
+    const apiKey = provider === "venice" ? veniceKey() : $("apiKey").value.trim();
+    const st = $("asStatus"); st.style.color = "";
+    if (!apiKey) { st.textContent = provider === "venice" ? "Entre ta clé Venice (en haut de la page)." : "Entre ta clé API (en haut de la page)."; st.style.color = "var(--err)"; return; }
+    const model = provider === "venice" ? $("veniceModel").value.trim() : (film.llmModel === "custom" ? (film.llmCustom || "").trim() : film.llmModel);
+    if (!model) { st.textContent = "Choisis le modèle IA dans l'onglet Film (« Modèle IA »)."; st.style.color = "var(--err)"; return; }
+    asBusy = true; $("asSend").disabled = true;
+    const hist = asHistory();
+    hist.push({ role: "user", content: msg });
+    asSaveHistory(hist); input.value = ""; asRender();
+    st.textContent = "L'IA réfléchit…";
+    try {
+      const transcript = hist.slice(-13, -1).map(m => (m.role === "user" ? "Utilisateur : " : "Toi : ") + m.content + (m.apply ? "\n[texte que tu avais proposé : " + m.apply.slice(0, 1500) + "]" : "")).join("\n\n");
+      const prompt = asContext() + (transcript ? "\n\nConversation jusqu'ici :\n" + transcript : "") + "\n\nNouveau message de l'utilisateur :\n" + msg;
+      const raw = await filmLlmChat(model, [{ type: "text", text: prompt }], apiKey, provider);
+      let reply = String(raw).trim(), apply = "", remember = [];
+      try {
+        const t = String(raw).replace(/```json|```/gi, ""), a = t.indexOf("{"), b = t.lastIndexOf("}");
+        const o = JSON.parse(t.slice(a, b + 1));
+        reply = String(o.reply || "").trim() || reply; apply = String(o.apply || "").trim();
+        remember = Array.isArray(o.remember) ? o.remember.map(String) : [];
+      } catch (e) { /* réponse non JSON : affichée telle quelle */ }
+      const added = asAddPrefs(remember);
+      hist.push({ role: "assistant", content: reply, apply: apply || undefined, remembered: added.length ? added : undefined });
+      asSaveHistory(hist); asRender();
+      st.textContent = "";
+      if (provider === "venice") veniceBalance();
+    } catch (e) {
+      hist.pop(); asSaveHistory(hist); asRender(); input.value = msg;
+      st.textContent = "Échec : " + (e.name === "AbortError" ? "délai dépassé, réessaie" : (e.message || e));
+      st.style.color = "var(--err)";
+    } finally { asBusy = false; $("asSend").disabled = false; }
+  }
+  function asOpen(open) {
+    $("asPanel").style.display = open ? "flex" : "none";
+    $("asFab").style.display = open ? "none" : "flex";
+    if (open) {
+      asTab = window.__tab || "generation";
+      $("asTitle").textContent = "💬 Assistant · " + AS_TABS[asTab].label;
+      $("asPrefs").value = lsGet(AS_PREFS_KEY) || "";
+      $("asStatus").textContent = "";
+      asRender();
+    }
+  }
+  $("asFab").addEventListener("click", () => asOpen(true));
+  $("asClose").addEventListener("click", () => asOpen(false));
+  $("asSend").addEventListener("click", asSend);
+  $("asInput").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); asSend(); } });
+  $("asPrefs").addEventListener("input", () => lsSet(AS_PREFS_KEY, asPrefs().join("\n")));
+  $("asClear").addEventListener("click", () => { if (confirm("Effacer la conversation de cet onglet ? (tes préférences retenues sont conservées)")) { asSaveHistory([]); asRender(); } });
+
 </script>
 
 </body>
