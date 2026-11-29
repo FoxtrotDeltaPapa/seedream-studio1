@@ -790,7 +790,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v115</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v117</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1248,6 +1248,12 @@
   <h2 style="margin-top:18px;">✨ Scénario → plans (assistant IA)</h2>
   <div class="empty-hint" style="margin-bottom:8px;">Raconte ce que tu veux : l'IA découpe l'histoire en plans et écrit pour chacun l'action vidéo et le cadrage de l'image de départ. Elle ne voit aucune image et n'invente ni couleur, ni vêtement, ni lieu : l'apparence vient de tes références et de Seedream. Le nombre et la durée des plans sont ceux réglés plus haut.</div>
   <textarea id="filmScenario" placeholder="Ex : Ana arrive de nuit dans un bar désert, découvre une lettre sur le comptoir, la lit, puis part en courant sous la pluie."></textarea>
+  <label class="field-label">Liberté de l'IA</label>
+  <select id="filmLlmFreedom">
+    <option value="faithful">Fidèle : elle suit mon scénario, n'invente rien</option>
+    <option value="free">Libre : elle invente les scènes, plans, actions et lieux à partir de mon idée</option>
+  </select>
+  <div class="empty-hint" style="margin-top:4px;">En mode Libre, une simple idée suffit (ex : « film d'action avec un dragon et mon personnage »). L'apparence des personnages vient toujours de tes références.</div>
   <label class="field-label" style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text); margin:8px 0 4px;">
     <input type="checkbox" id="llmVision" style="width:auto;">
     Laisser l'IA voir les images sources (planches des personnages et images de référence)
@@ -1294,6 +1300,7 @@
   </details>
   <button type="button" class="pick-btn" id="filmLlmBtn" style="margin-top:10px;">✨ Générer les plans à partir du scénario</button>
   <div id="filmLlmStatus" class="empty-hint" style="margin:6px 0 8px;"></div>
+  <div id="filmLlmSummary" style="display:none; margin:0 0 10px; padding:10px; border:1px solid var(--border); border-radius:10px; font-size:14px; line-height:1.45;"></div>
   <details id="filmLlmRawBox" style="margin-bottom:14px;">
     <summary style="cursor:pointer; font-size:14px;">📄 Réponse de l'IA (texte brut)</summary>
     <pre id="filmLlmRaw" style="white-space:pre-wrap; word-break:break-word; font-size:12px; max-height:320px; overflow:auto; margin:8px 0 0; padding:8px; border:1px solid var(--border); border-radius:10px;">Aucune réponse pour l'instant.</pre>
@@ -5782,8 +5789,10 @@
       const lines = refs.map((r, k) => r.kind ? ("Image " + (k + 1) + " : " + r.kind + (r.label ? " (" + r.label + ")" : "") + ".") : null).filter(Boolean);
       const refText = lines.length ? "Images de référence fournies :\n" + lines.join("\n") : "";
       const bible = film.bible.trim() ? "Contexte du film : " + film.bible.trim() : "";
+      const scen = (film.scenario || "").trim();
+      const scenText = (scen && film.llmFreedom !== "free") ? "Scénario du film (pour le lieu, le décor, l'ambiance et le contexte ; ne représente que ce qui correspond à ce plan) : " + scen.slice(0, 1500) : "";
       const cons = film.chars.length ? buildConsistencyText("filmConsistencyFace", "filmConsistencyBody", "filmConsistencyHair") : "";
-      const prompt = [refText, bible, "Image fixe cinématographique : premier cadre du plan " + (i + 1) + ". " + text, cons].filter(Boolean).join("\n\n");
+      const prompt = [refText, bible, scenText, "Image fixe cinématographique : premier cadre du plan " + (i + 1) + ". " + text, cons].filter(Boolean).join("\n\n");
       const aspect = film.imgAspect || (film.aspect === "adaptive" ? "16:9" : film.aspect);
       const nsfw = film.nsfw === "true";
       const quality = film.imgQuality || "high";
@@ -6595,6 +6604,7 @@
     try { localStorage.setItem("seedream_film_mode", mode); } catch (e) { /* ignore */ }
     film = loadFilm();
     $("filmPlayer").removeAttribute("src");
+    $("filmLlmSummary").style.display = "none";
     $("filmPlayInfo").textContent = "";
     setFilmStatus("");
     applyFilmUiMode();
@@ -6623,6 +6633,7 @@
     if (!film.promptLang) film.promptLang = "en";
     $("filmScenario").value = film.scenario;
     $("filmPromptLang").value = film.promptLang;
+    $("filmLlmFreedom").value = film.llmFreedom || "faithful";
     $("filmLlmModel").value = film.llmModel;
     $("filmLlmCustom").value = film.llmCustom || "";
     $("filmLlmCustomWrap").style.display = (film.llmModel === "custom" && llmProvider() === "kie") ? "block" : "none";
@@ -6749,6 +6760,16 @@
     if (!text) throw new Error((data && (data.msg || (data.error && (data.error.message || data.error)))) || ("réponse vide : " + raw.slice(0, 160)));
     return typeof text === "string" ? text : JSON.stringify(text);
   }
+  function renderFilmLlmSummary(plan) {
+    const box = $("filmLlmSummary");
+    const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    let h = "<strong>📖 Ce que l'IA a compris et prévu</strong>";
+    if (plan.synopsis) h += "<div style=\"margin:6px 0;\">" + esc(plan.synopsis) + "</div>";
+    if (plan.bible) h += "<div style=\"margin:6px 0; opacity:.8;\"><em>Ambiance / style :</em> " + esc(plan.bible) + "</div>";
+    h += "<ol style=\"margin:6px 0 0; padding-left:20px;\">" + plan.shots.map((p, i) => "<li><span style=\"opacity:.7\">(" + film.shots[i].seconds + " s)</span> " + esc(p.resume || p.action.slice(0, 140) + (p.action.length > 140 ? "…" : "")) + "</li>").join("") + "</ol>";
+    box.innerHTML = h;
+    box.style.display = "block";
+  }
   function parseFilmPlan(text, n) {
     let t = String(text).replace(/```json|```/gi, "");
     const a = t.indexOf("{"), b = t.lastIndexOf("}");
@@ -6757,10 +6778,10 @@
     try { obj = JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error("réponse de l'IA mal formée, réessaie"); }
     const shots = Array.isArray(obj.shots) ? obj.shots : null;
     if (!shots || !shots.length) throw new Error("aucun plan dans la réponse de l'IA");
-    const clean = shots.slice(0, n).map(s => ({ action: String((s && (s.action || s.video)) || "").trim(), image: String((s && (s.image || s.first_frame)) || "").trim() }));
+    const clean = shots.slice(0, n).map(s => ({ resume: String((s && (s.resume || s.summary)) || "").trim(), action: String((s && (s.action || s.video)) || "").trim(), image: String((s && (s.image || s.first_frame)) || "").trim() }));
     if (clean.length < n) throw new Error("l'IA a renvoyé " + clean.length + " plan(s) au lieu de " + n + ", réessaie");
     if (clean.some(s => !s.action)) throw new Error("un plan est vide dans la réponse de l'IA, réessaie");
-    return { bible: String(obj.bible || obj.style || "").trim(), shots: clean };
+    return { bible: String(obj.bible || obj.style || "").trim(), synopsis: String(obj.synopsis || obj.resume || "").trim(), shots: clean };
   }
   // Images shown to the AI when the box is ticked (according to "Références du film").
   async function llmImageParts(provider, apiKey, warnings) {
@@ -6835,9 +6856,13 @@
         (filmMode === "vid"
           ? "Ici c'est un film VIDÉO → VIDÉO : chaque plan part d'une vidéo source importée par l'utilisateur que le modèle transforme (changement de style, de personnage ou d'ambiance). « action » doit donc décrire la transformation voulue et ce qui doit être conservé de la vidéo source (mouvement, cadrage, rythme), pas une scène inventée de zéro ; « image » peut rester courte ou vide si le plan n'a pas besoin d'image de départ. "
           : "Ici c'est un film IMAGE → VIDÉO : pour chaque plan, Seedream crée d'abord la première image à partir de ton « image » et des images de référence de l'utilisateur (fiches de personnages ou images à lui) ; ensuite Wan anime cette image avec ton « action ». Les deux prompts d'un même plan doivent donc être cohérents entre eux (même cadrage, mêmes personnages, même instant de départ), et chaque plan doit s'enchaîner naturellement avec le précédent (la dernière image d'un plan peut servir de départ au suivant : garde la continuité de position, de regard et de mouvement). ") +
-        "Respecte exactement le nombre de plans et leurs durées. N'écris ni titre, ni numérotation, ni commentaire, ni balises markdown dans les valeurs : seulement le texte du prompt, prêt à être envoyé tel quel au modèle.\n\n";
-      const instruction = appCtx + instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
-        "Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme : {\"bible\":\"...\",\"shots\":[{\"action\":\"...\",\"image\":\"...\"}, ...]} avec exactement " + n + " éléments dans \"shots\" (\"action\" = prompt vidéo du plan, \"image\" = prompt de l'image de départ du plan, \"bible\" = style ou ambiance générale seulement s'ils sont écrits dans le scénario, sinon une chaîne vide).\n\n" +
+        "Chaque « image » doit être autonome : elle doit contenir le contexte de la scène (lieu, décor, lumière, ambiance, personnages présents) tel que le scénario le donne, car Seedream ne verra que ce texte et les images de référence, jamais le scénario. Respecte exactement le nombre de plans et leurs durées. N'écris ni titre, ni numérotation, ni commentaire, ni balises markdown dans les valeurs : seulement le texte du prompt, prêt à être envoyé tel quel au modèle.\n\n";
+      const free = film.llmFreedom === "free";
+      const freeCtx = free
+        ? "MODE LIBERTÉ CRÉATIVE (cette section remplace toute règle contraire ci-dessous, notamment « n'invente aucun détail ») : le texte de l'utilisateur n'est qu'une IDÉE de départ. Tu es libre d'inventer l'histoire complète : structure en début / montée en tension / apogée / fin, scènes, lieux, décors, moment de la journée, météo, lumière, ambiance, événements, rebondissements, créatures, objets, mouvements de caméra et actions. Fais un film cohérent, spectaculaire et varié (alterne plans larges, plans moyens et gros plans), où chaque plan fait avancer l'histoire et s'enchaîne avec le précédent. Une seule exception : l'apparence des personnages de l'utilisateur (visage, corps, coiffure, vêtements) est gérée par ses images de référence, donc désigne-les par leur nom sans les décrire. Les autres personnages ou créatures que tu inventes, décris-les brièvement et de façon identique d'un plan à l'autre pour garder la cohérence. Dans chaque « image », écris tout le contexte de la scène que tu as inventé (lieu, décor, lumière, ambiance), car Seedream ne verra que ce texte.\n\n"
+        : "";
+      const instruction = appCtx + freeCtx + instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
+        "Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme : {\"synopsis\":\"...\",\"bible\":\"...\",\"shots\":[{\"resume\":\"...\",\"action\":\"...\",\"image\":\"...\"}, ...]} avec exactement " + n + " éléments dans \"shots\" (\"synopsis\" = en 2 à 4 phrases SIMPLES EN FRANÇAIS, l'histoire du film telle que tu l'as construite, pour que l'utilisateur comprenne ton idée ; \"resume\" = une phrase simple EN FRANÇAIS qui dit ce qui se passe dans ce plan, quel que soit le langage des prompts ; \"action\" = prompt vidéo du plan, \"image\" = prompt de l'image de départ du plan, \"bible\" = style ou ambiance générale seulement s'ils sont écrits dans le scénario, sinon une chaîne vide).\n\n" +
         (chars.length ? "Personnages (utilise seulement leurs noms) :\n" + chars.join("\n") + "\n\n" : "") +
         (film.bible.trim() ? "Contexte déjà défini par l'utilisateur (à respecter) : " + film.bible.trim() + "\n\n" : "") +
         "Scénario :\n" + scenario;
@@ -6870,6 +6895,7 @@
         s.imgPrompt = p.image;
       });
       if (plan.bible && !film.bible.trim()) film.bible = plan.bible;
+      renderFilmLlmSummary(plan);
       saveFilm();
       applyFilmToControls();
       setFilmLlmStatus("✅ " + n + " plan(s) écrit(s)" + (seenImages ? " (l'IA a vu " + seenImages + " image(s))" : "") + ". Relis-les, modifie-les si besoin, puis « Créer les images manquantes » et « Générer / reprendre »." + (warnings.length ? " ⚠ " + warnings.join(" ") : ""), "ok");
@@ -6887,13 +6913,14 @@
     "Tu es un scénariste-réalisateur et un expert du prompting pour Wan 3.0, un modèle de génération vidéo qui reçoit une image de départ (la première image du plan) et un prompt. À partir du scénario ci-dessous, découpe le film en EXACTEMENT {N} plans consécutifs (durées : {DURS}).\n" +
     "Pour chaque plan, écris :\n" +
     "- \"action\" : le prompt VIDÉO Wan 3.0 du plan. Wan part de l'image de départ : ne la re-décris pas, décris ce qui BOUGE. Écris en phrases courtes et concrètes, au présent, dans cet ordre : (1) type de plan et mouvement de caméra précis (plan fixe, travelling avant, panoramique lent, caméra à l'épaule, plongée, contre-plongée…) ; (2) l'action du sujet en séquence chronologique avec repères de temps adaptés à la durée du plan (« au début… puis… à la fin… ») ; (3) l'intensité et le rythme du mouvement (lent, vif, saccadé, fluide) ; (4) les émotions visibles (regard, expression, respiration) ; (5) le son, seulement si le scénario en parle : dialogues entre guillemets avec le nom de la personne qui parle, bruitages, musique. Une seule action principale par plan, réalisable dans sa durée, sans coupe de montage à l'intérieur du plan. Entre 60 et 120 mots.\n" +
-    "- \"image\" : le prompt de la PREMIÈRE IMAGE du plan, pour le générateur d'images : uniquement le cadrage, l'angle de caméra, la position et la pose des personnages et l'action figée à cet instant.\n" +
-    "RÈGLES STRICTES : n'invente AUCUN détail visuel. Ne mentionne aucune couleur, aucun vêtement, aucun lieu ou décor, aucune lumière, aucun physique ni accessoire, sauf s'ils sont écrits explicitement dans le scénario (dans ce cas, reprends-les tels quels). L'apparence des personnages, les décors et le style sont gérés ailleurs, par des images de référence : désigne les personnages par leur nom ou par les termes du scénario, sans les décrire. Reste fidèle au scénario, sans ajouter d'événements. Tu peux en revanche être très précis sur les mouvements, la caméra, le rythme et les émotions : c'est là que tu apportes de la valeur.\n" +
+    "- \"image\" : le prompt de la PREMIÈRE IMAGE du plan, pour le générateur d'images : une description AUTONOME et complète de la scène à cet instant (Seedream ne lit pas le scénario et ne voit que ce champ) : le lieu et le décor, le moment de la journée / la météo / la lumière, l'ambiance, les objets et éléments importants, qui est présent et où, la position et la pose des personnages, leur regard et leur expression, le cadrage et l'angle de caméra, et l'action figée à cet instant. Reprends dans CHAQUE plan tout ce que le scénario dit du lieu et de l'ambiance, même si c'était déjà dit au plan précédent. Entre 50 et 100 mots.\n" +
+    "RÈGLES STRICTES : n'invente AUCUN détail visuel. Ne mentionne aucune couleur, aucun vêtement, aucun lieu ou décor, aucune lumière, aucun physique ni accessoire, sauf s'ils sont écrits explicitement dans le scénario (dans ce cas, reprends-les tels quels dans chaque plan concerné, sans en oublier). Si le scénario est vague sur un point, reste vague avec ses propres mots plutôt que d'inventer. L'apparence des personnages, les décors et le style sont gérés ailleurs, par des images de référence : désigne les personnages par leur nom ou par les termes du scénario, sans les décrire. Reste fidèle au scénario, sans ajouter d'événements. Tu peux en revanche être très précis sur les mouvements, la caméra, le rythme et les émotions : c'est là que tu apportes de la valeur.\n" +
     "Écris tous les prompts en {LANG}.\n" +
-    "Ajoute aussi \"bible\" : reprise du style ou de l'ambiance générale SEULEMENT s'ils sont écrits dans le scénario ; sinon une chaîne vide.";
+    "Ajoute aussi \"bible\" : reprise du lieu, de l'époque, du style et de l'ambiance générale SEULEMENT s'ils sont écrits dans le scénario ; sinon une chaîne vide.";
   $("filmLlmInstr").addEventListener("input", () => { film.llmInstr = $("filmLlmInstr").value; saveFilm(); });
   $("filmLlmInstrReset").addEventListener("click", () => { film.llmInstr = ""; $("filmLlmInstr").value = FILM_LLM_INSTR_DEFAULT; saveFilm(); });
   $("filmScenario").addEventListener("input", () => { film.scenario = $("filmScenario").value; saveFilm(); });
+  $("filmLlmFreedom").addEventListener("change", () => { film.llmFreedom = $("filmLlmFreedom").value; saveFilm(); });
   $("filmPromptLang").addEventListener("change", () => { film.promptLang = $("filmPromptLang").value; saveFilm(); });
   $("filmLlmModel").addEventListener("change", () => {
     film.llmModel = $("filmLlmModel").value;
