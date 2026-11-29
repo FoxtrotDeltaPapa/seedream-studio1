@@ -806,7 +806,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v120</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v122</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1805,10 +1805,15 @@
 <div id="asPanel">
   <div class="as-head"><strong id="asTitle">💬 Assistant</strong><button type="button" class="as-small" id="asClear">Effacer</button><button type="button" class="as-small" id="asClose">Fermer ✕</button></div>
   <div id="asLog"></div>
+  <div id="asChips" style="display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px;"></div>
   <details style="margin-top:4px;"><summary style="cursor:pointer; font-size:13px;">🧠 Préférences retenues (une par ligne, modifiables)</summary>
     <textarea id="asPrefs" style="min-height:70px; margin-top:6px;" placeholder="Ex : j'aime les ambiances sombres et réalistes"></textarea>
   </details>
   <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:6px 0 0;"><input type="checkbox" id="asVision" style="width:auto;"> 👁️ Laisser l'assistant voir les images de cet onglet</label>
+  <details id="asPickBox" style="margin-top:4px;"><summary style="cursor:pointer; font-size:13px;">📚 Prompts de référence <span id="asPickCount"></span></summary>
+    <div class="as-hint" style="padding:4px 0;">Coche ceux que l'assistant doit prendre comme base ou source d'inspiration : il les reçoit en entier.</div>
+    <div id="asPickList" style="max-height:150px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:6px;"></div>
+  </details>
   <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:4px 0 0;"><input type="checkbox" id="asLib" style="width:auto;"> 📚 Donner accès à mes prompts et storyboards sauvegardés</label>
   <div id="asStatus"></div>
   <textarea id="asInput" placeholder="Écris ton message… (ex : propose-moi un scénario de film d'action avec un dragon)"></textarea>
@@ -7071,6 +7076,21 @@
   function asLoadAll() { try { return JSON.parse(lsGet(AS_CHATS_KEY) || "{}") || {}; } catch (e) { return {}; } }
   function asHistory() { return asLoadAll()[asTab] || []; }
   function asSaveHistory(h) { const all = asLoadAll(); all[asTab] = h.slice(-30); lsSet(AS_CHATS_KEY, JSON.stringify(all)); }
+  const AS_CHIPS = [
+    ["✨ Améliore mon prompt", "Améliore le texte actuel du champ : enrichis-le avec des choix créatifs concrets et dis-moi ce que tu as ajouté."],
+    ["❓ Pose-moi des questions", "Pose-moi les questions qui te permettraient de faire un bien meilleur prompt, puis propose une première version."],
+    ["🎲 3 idées différentes", "Propose-moi 3 directions différentes (en une phrase chacune) à partir de mon idée, puis développe celle que je choisirai."],
+    ["🔍 Explique tes choix", "Explique-moi simplement ce que tu as changé ou ajouté et pourquoi, et ce que je peux modifier."]
+  ];
+  function asRenderChips() {
+    const box = $("asChips"); box.textContent = "";
+    AS_CHIPS.forEach(([label, text]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "as-small"; b.textContent = label;
+      b.addEventListener("click", () => { $("asInput").value = text; asSend(); });
+      box.appendChild(b);
+    });
+  }
   function asRender() {
     const log = $("asLog");
     log.textContent = "";
@@ -7079,7 +7099,7 @@
       const d = document.createElement("div");
       d.className = "as-hint";
       d.textContent = AS_TABS[asTab].field
-        ? "Dis-moi ce que tu veux. Je propose un texte, tu me dis quoi changer, et je l'applique dans le champ de l'onglet quand il te plaît."
+        ? "Comment m'utiliser : 1) écris ton idée même en quelques mots (« un dragon dans un volcan, ambiance sombre ») ; 2) je te propose un prompt complet et je t'explique ce que j'ai ajouté ; 3) dis-moi quoi changer (« plus réaliste », « de nuit », « enlève le feu ») ; 4) quand c'est bon, touche « Utiliser ce texte dans le champ ». Les boutons ci-dessous te donnent des raccourcis."
         : "Pose-moi une question sur cet onglet ou sur l'appli.";
       log.appendChild(d);
     }
@@ -7099,6 +7119,12 @@
         btn.textContent = "✅ Utiliser ce texte dans le champ";
         btn.addEventListener("click", () => asApply(m.apply));
         b.appendChild(btn);
+      }
+      if (m.used && m.used.length) {
+        const u = document.createElement("div");
+        u.className = "as-remember"; u.style.color = "var(--text-dim)";
+        u.textContent = "📚 Prompts utilisés : " + m.used.join(" ; ");
+        b.appendChild(u);
       }
       if (m.remembered && m.remembered.length) {
         const r = document.createElement("div");
@@ -7177,6 +7203,36 @@
     }
     return out;
   }
+  function asLibItems() {
+    const safe = fn => { try { return fn() || []; } catch (e) { return []; } };
+    const mk = (kind, arr) => arr.filter(x => x && x.text).map(x => ({ kind, name: x.name || "sans nom", text: String(x.text) }));
+    const sbs = safe(getStoryboards).filter(sb => sb && sb.film && sb.film.shots).map(sb => ({ kind: "Storyboard", name: sb.name || "sans nom", text: (sb.film.scenario ? "Scénario : " + sb.film.scenario + "\n" : "") + sb.film.shots.map((x, i) => "Plan " + (i + 1) + " : " + (x.prompt || "")).join("\n") }));
+    return [].concat(mk("Image", safe(getPrompts)), mk("Vidéo", safe(getVideoPrompts)), mk("Personnage", safe(getCharPrompts)), sbs);
+  }
+  function asSelected() { try { return JSON.parse(lsGet("seedream_as_sel") || "[]"); } catch (e) { return []; } }
+  function asSelKey(it) { return it.kind + "|" + it.name; }
+  function asRenderPick() {
+    const list = $("asPickList"); list.textContent = "";
+    const items = asLibItems(), sel = asSelected();
+    if (!items.length) { list.textContent = "Aucun prompt sauvegardé pour l'instant."; list.className = "as-hint"; }
+    else list.className = "";
+    items.forEach(it => {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex; gap:8px; align-items:flex-start; padding:4px 0; font-size:13px;";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.style.width = "auto"; cb.checked = sel.includes(asSelKey(it));
+      cb.addEventListener("change", () => {
+        let cur = asSelected().filter(k => k !== asSelKey(it));
+        if (cb.checked) cur.push(asSelKey(it));
+        lsSet("seedream_as_sel", JSON.stringify(cur)); asUpdatePickCount();
+      });
+      const t = document.createElement("span");
+      t.textContent = "[" + it.kind + "] " + it.name + " — " + it.text.replace(/\s+/g, " ").slice(0, 70) + (it.text.length > 70 ? "…" : "");
+      row.appendChild(cb); row.appendChild(t); list.appendChild(row);
+    });
+    asUpdatePickCount();
+  }
+  function asChosen() { const sel = asSelected(); return asLibItems().filter(it => sel.includes(asSelKey(it))); }
+  function asUpdatePickCount() { const n = asChosen().length; $("asPickCount").textContent = n ? "(" + n + " choisi" + (n > 1 ? "s" : "") + ")" : "(aucun choisi)"; }
   function asLibrary() {
     const safe = fn => { try { return fn() || []; } catch (e) { return []; } };
     const sections = [];
@@ -7203,15 +7259,35 @@
     const lines = [
       "CONTEXTE : tu es l'assistant intégré à « Seedream Studio », l'application personnelle de l'utilisateur pour créer des images et des vidéos par IA (via kie.ai : Seedream pour les images, Wan / Kling pour les vidéos). Tu parles avec lui en français, simplement et sans jargon inutile. Il est actuellement dans l'onglet « " + tabInfo.label + " » : " + tabInfo.what + "."
     ];
+    lines.push("TON RÔLE : tu es un directeur artistique et un expert du prompting, pas un traducteur. L'utilisateur te donne une idée brute ; ton travail est de la transformer en un prompt riche et efficace, en apportant des choix créatifs concrets. Ne te contente JAMAIS de traduire ou de reformuler sa demande.\n" +
+      "MÉTHODE :\n" +
+      "1. Si l'idée est vague ou qu'il manque une information qui change beaucoup le résultat (sujet précis, ambiance, lieu, style, cadrage, durée…), propose quand même une première version complète en complétant avec des choix cohérents ET pose 1 à 3 questions courtes et précises pour affiner.\n" +
+      "2. Dans \"reply\" (en français, court et lisible) : dis en une phrase ce que tu as compris ; liste en 2 à 4 puces ce que TU as ajouté ou décidé (lieu, lumière, cadrage, mouvement, style…) pour qu'il puisse le refuser ; termine par une question ou deux variantes possibles (« plus sombre ? plus réaliste ? »).\n" +
+      "3. Quand il te demande une modification, modifie le texte précédent en conservant tout ce qui ne change pas, et dis ce que tu as changé.\n" +
+      "4. Si des images sont jointes, regarde-les et appuie-toi sur ce qu'elles montrent. Si des prompts sauvegardés sont listés, utilise leur style quand c'est pertinent.\n" +
+      "SAVOIR-FAIRE : " + (
+        asTab === "txt2img" || asTab === "generation"
+          ? "pour Seedream, un bon prompt est en phrases naturelles et décrit dans l'ordre : le sujet, son action ou sa pose, le lieu et le décor, la lumière et le moment, l'ambiance, puis le style visuel et le cadrage (type de plan, angle, objectif, profondeur de champ), avec quelques détails de matière ou de texture. Pour une modification d'image (Image→Image), dis précisément ce qui change ET ce qui doit rester identique (visage, pose, décor…)."
+          : asTab === "video" || asTab === "v2v"
+          ? "pour un prompt vidéo (Wan, Kling…), l'image de départ est déjà fixée : ne la re-décris pas, décris ce qui BOUGE, en phrases courtes au présent : type de plan et mouvement de caméra, action du sujet dans l'ordre chronologique (début → milieu → fin), rythme et intensité, émotions visibles, et le son si utile. Une seule action principale, réalisable dans la durée." + (asTab === "v2v" ? " En Vidéo→Vidéo, précise la transformation voulue et ce qui doit être conservé de la vidéo source." : "")
+          : asTab === "film" || asTab === "filmv"
+          ? "pour un scénario de film, donne une histoire claire découpée en moments qui correspondent aux plans (début, montée en tension, apogée, fin), avec lieux, ambiance, actions et émotions, en pensant à la durée de chaque plan. Un autre appel d'IA le transformera ensuite en prompts."
+          : "réponds de façon claire et pratique sur le fonctionnement de l'appli et de la génération par IA."
+      ));
     if (tabInfo.field) {
       const cur = ($(tabInfo.field).value || "").trim();
       lines.push("Contenu actuel du champ de cet onglet : " + (cur ? "«\n" + cur.slice(0, 3000) + "\n»" : "(vide)"));
-      lines.push("Quand tu proposes ou modifies ce texte, mets le texte COMPLET et prêt à l'emploi dans \"apply\" (pas seulement les changements). Si tu ne proposes aucun texte, laisse \"apply\" vide. Écris les prompts d'image ou de vidéo en anglais sauf si l'utilisateur demande autre chose, ou en français si c'est un scénario de film.");
+      lines.push("Quand tu proposes ou modifies ce texte, mets le texte COMPLET et prêt à l'emploi dans \"apply\" (pas seulement les changements). Si tu ne proposes aucun texte, laisse \"apply\" vide. Écris le prompt dans \"apply\" en anglais (les modèles le comprennent mieux), sauf s'il s'agit d'un scénario de film (français) ou si l'utilisateur demande autre chose ; ton explication dans \"reply\" reste toujours en français.");
     }
     if (asTab === "film" || asTab === "filmv") {
       const durs = film.shots.map((s, i) => "plan " + (i + 1) + " : " + s.seconds + " s").join(" ; ");
       lines.push("Le film compte " + film.shots.length + " plans (" + durs + "). Ensuite l'utilisateur clique sur « Générer les plans » : un autre appel d'IA découpe ton scénario en plans. Réglage « Liberté de l'IA » : " + (film.llmFreedom === "free" ? "Libre (l'IA invente les scènes à partir d'une idée)" : "Fidèle (l'IA suit le scénario sans rien inventer)") + ". Si tu écris un scénario, adapte son niveau de détail à ce réglage et au nombre/durée des plans." + (film.chars.length ? " Personnages choisis : " + film.chars.join(", ") + " (leur apparence vient d'images de référence : ne la décris pas)." : ""));
     }
+    const chosen = asChosen();
+    if (chosen.length) {
+      lines.push("PROMPTS CHOISIS PAR L'UTILISATEUR COMME BASE / INSPIRATION (texte complet) :\n" + chosen.map(it => "=== [" + it.kind + "] « " + it.name + " » ===\n" + it.text.slice(0, 2500)).join("\n\n"));
+    }
+    lines.push("RÈGLE ABSOLUE SUR LES PROMPTS SAUVEGARDÉS : ce sont des documents que TOI seul lis. Les modèles qui exécuteront ton prompt (Seedream, Wan, Kling) ne les voient pas et ne comprennent aucune référence à eux. Tu dois donc lire le prompt sauvegardé, en extraire ce qui est utile (structure, vocabulaire, style, niveau de détail, éléments à garder), et écrire un prompt NOUVEAU, complet et autonome qui intègre ces éléments. N'écris JAMAIS dans \"apply\" des phrases comme « inspiré de mon prompt X », « comme le prompt sauvegardé », « dans le style de … » suivies d'un nom : recopie ou adapte le contenu lui-même. Indique dans \"used\" les noms des prompts sauvegardés dont tu t'es servi.");
     if ($("asLib").checked) {
       const lib = asLibrary();
       if (lib) lines.push("BIBLIOTHÈQUE DE L'UTILISATEUR (ses prompts et storyboards sauvegardés dans l'appli). Sers-t'en comme références de style et de niveau de détail, ou reprends-les et adapte-les quand il en cite un par son nom ou demande « comme mon prompt … » :\n" + lib);
@@ -7219,7 +7295,7 @@
     const prefs = asPrefs();
     if (prefs.length) lines.push("PRÉFÉRENCES DE L'UTILISATEUR (à respecter toujours) :\n- " + prefs.join("\n- "));
     lines.push("MÉMOIRE : si l'utilisateur exprime une préférence durable (style, ton, ce qu'il aime ou déteste, une règle à retenir pour la suite), ajoute-la sous forme de phrase courte dans \"remember\". Ne mets rien dans \"remember\" pour une simple demande ponctuelle.");
-    lines.push("FORMAT DE RÉPONSE : réponds UNIQUEMENT avec du JSON valide : {\"reply\":\"ta réponse à l'utilisateur, courte et claire\",\"apply\":\"texte complet proposé pour le champ, ou chaîne vide\",\"remember\":[\"préférence durable\"]}");
+    lines.push("FORMAT DE RÉPONSE : réponds UNIQUEMENT avec du JSON valide : {\"reply\":\"ta réponse à l'utilisateur, courte et claire\",\"apply\":\"texte complet proposé pour le champ, ou chaîne vide\",\"remember\":[\"préférence durable\"],\"used\":[\"nom exact des prompts sauvegardés utilisés, sinon liste vide\"]}");
     return lines.join("\n\n");
   }
   async function asSend() {
@@ -7253,17 +7329,19 @@
         }
         if (warns.length) st.textContent = "⚠ " + warns.join(" ");
       }
-      st.textContent = (seen ? "👁️ " + seen + " image(s) envoyée(s). " : "") + "L'IA réfléchit…";
+      const nCh = asChosen().length;
+      st.textContent = (seen ? "👁️ " + seen + " image(s) envoyée(s). " : "") + (nCh ? "📚 " + nCh + " prompt(s) de référence envoyé(s). " : "") + "L'IA réfléchit…";
       const raw = await filmLlmChat(model, parts, apiKey, provider);
-      let reply = String(raw).trim(), apply = "", remember = [];
+      let reply = String(raw).trim(), apply = "", remember = [], used = [];
       try {
         const t = String(raw).replace(/```json|```/gi, ""), a = t.indexOf("{"), b = t.lastIndexOf("}");
         const o = JSON.parse(t.slice(a, b + 1));
         reply = String(o.reply || "").trim() || reply; apply = String(o.apply || "").trim();
         remember = Array.isArray(o.remember) ? o.remember.map(String) : [];
+        used = Array.isArray(o.used) ? o.used.map(String).filter(Boolean) : [];
       } catch (e) { /* réponse non JSON : affichée telle quelle */ }
       const added = asAddPrefs(remember);
-      hist.push({ role: "assistant", content: reply, apply: apply || undefined, remembered: added.length ? added : undefined });
+      hist.push({ role: "assistant", content: reply, apply: apply || undefined, remembered: added.length ? added : undefined, used: used.length ? used : undefined });
       asSaveHistory(hist); asRender();
       st.textContent = seen ? "👁️ L'assistant a vu " + seen + " image(s)." : ($("asVision").checked ? "Aucune image trouvée dans cet onglet." : "");
       if (provider === "venice") veniceBalance();
@@ -7280,6 +7358,8 @@
       asTab = window.__tab || "generation";
       $("asTitle").textContent = "💬 Assistant · " + AS_TABS[asTab].label;
       $("asPrefs").value = lsGet(AS_PREFS_KEY) || "";
+      asRenderChips();
+      asRenderPick();
       $("asStatus").textContent = "";
       asRender();
     }
