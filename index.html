@@ -790,7 +790,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v114</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v115</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -6831,7 +6831,12 @@
       }
       const durs = film.shots.map((s, i) => "plan " + (i + 1) + " : " + s.seconds + " s").join(" ; ");
       const instrTpl = (film.llmInstr && film.llmInstr.trim()) ? film.llmInstr : FILM_LLM_INSTR_DEFAULT;
-      const instruction = instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
+      const appCtx = "CONTEXTE : tu es intégré dans « Seedream Studio », une application personnelle de création de films par IA (génération via kie.ai). Ta réponse n'est pas lue comme un message de chat : elle est analysée automatiquement par l'application, qui copie chaque champ JSON dans le plan correspondant de l'onglet Film (« image » → prompt envoyé à Seedream ; « action » → prompt envoyé au modèle vidéo Wan). L'utilisateur relira et corrigera ensuite chaque plan à la main. " +
+        (filmMode === "vid"
+          ? "Ici c'est un film VIDÉO → VIDÉO : chaque plan part d'une vidéo source importée par l'utilisateur que le modèle transforme (changement de style, de personnage ou d'ambiance). « action » doit donc décrire la transformation voulue et ce qui doit être conservé de la vidéo source (mouvement, cadrage, rythme), pas une scène inventée de zéro ; « image » peut rester courte ou vide si le plan n'a pas besoin d'image de départ. "
+          : "Ici c'est un film IMAGE → VIDÉO : pour chaque plan, Seedream crée d'abord la première image à partir de ton « image » et des images de référence de l'utilisateur (fiches de personnages ou images à lui) ; ensuite Wan anime cette image avec ton « action ». Les deux prompts d'un même plan doivent donc être cohérents entre eux (même cadrage, mêmes personnages, même instant de départ), et chaque plan doit s'enchaîner naturellement avec le précédent (la dernière image d'un plan peut servir de départ au suivant : garde la continuité de position, de regard et de mouvement). ") +
+        "Respecte exactement le nombre de plans et leurs durées. N'écris ni titre, ni numérotation, ni commentaire, ni balises markdown dans les valeurs : seulement le texte du prompt, prêt à être envoyé tel quel au modèle.\n\n";
+      const instruction = appCtx + instrTpl.replace(/\{N\}/g, String(n)).replace(/\{DURS\}/g, durs).replace(/\{LANG\}/g, lang) + "\n\n" +
         "Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme : {\"bible\":\"...\",\"shots\":[{\"action\":\"...\",\"image\":\"...\"}, ...]} avec exactement " + n + " éléments dans \"shots\" (\"action\" = prompt vidéo du plan, \"image\" = prompt de l'image de départ du plan, \"bible\" = style ou ambiance générale seulement s'ils sont écrits dans le scénario, sinon une chaîne vide).\n\n" +
         (chars.length ? "Personnages (utilise seulement leurs noms) :\n" + chars.join("\n") + "\n\n" : "") +
         (film.bible.trim() ? "Contexte déjà défini par l'utilisateur (à respecter) : " + film.bible.trim() + "\n\n" : "") +
