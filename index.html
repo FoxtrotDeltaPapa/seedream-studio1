@@ -790,7 +790,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v111</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v113</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1075,6 +1075,14 @@
   <h2 id="filmTitle">🎞️ Film long</h2>
   <div class="empty-hint" id="filmIntro" style="margin-bottom:10px;">Un clip dure 30 s au maximum. Pour un film plus long, indique la durée totale et le nombre de plans : chaque plan reçoit le même contexte, les mêmes personnages et, si tu l'actives, la dernière image du plan précédent pour garder la continuité.</div>
 
+  <div class="film-only-vid" style="margin-bottom:16px; padding:12px; border:1px solid var(--border); border-radius:12px;">
+    <h2 style="margin-top:0;">📁 Mes vidéos sources</h2>
+    <div class="empty-hint" style="margin-bottom:8px;">Importe une ou plusieurs vidéos depuis ton téléphone : chaque vidéo devient un plan que tu décris ensuite. Wan 2.6 accepte 10 Mo maximum par vidéo, Kling Motion Control 100 Mo.</div>
+    <input type="file" id="filmVidFiles" accept="video/*" multiple>
+    <div id="filmVidGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; margin-top:10px;"></div>
+    <div id="filmVidStatus" class="empty-hint" style="margin-top:6px;"></div>
+  </div>
+
   <h2 style="margin-top:0;">Storyboards sauvegardés</h2>
   <div class="prompt-chips" id="filmSbChips"></div>
   <div class="empty-hint" id="filmSbEmpty">Aucun storyboard sauvegardé pour l'instant.</div>
@@ -1159,6 +1167,7 @@
     </div>
   </div>
 
+  <div class="film-only-img">
   <label class="field-label" style="margin-top:14px;">Images de plan (Seedream)</label>
   <div class="row">
     <div>
@@ -1195,6 +1204,7 @@
     <label class="field-label" style="margin-top:8px;">Dernier JSON envoyé à kie.ai</label>
     <pre id="filmImgLastJson" style="white-space:pre-wrap; word-break:break-all; font-size:12px; max-height:220px; overflow:auto; margin:0;">Aucune image créée pour l'instant.</pre>
   </details>
+  </div>
 
   <label class="field-label" style="margin-top:14px;">Références du film</label>
   <select id="filmRefMode">
@@ -1291,8 +1301,10 @@
   </details>
 
   <label class="field-label">Plans</label>
+  <div class="film-only-img">
   <button type="button" class="pick-btn" id="filmImgAllBtn" style="margin-bottom:10px;">🖼️ Créer les images manquantes (Seedream)</button>
   <div class="empty-hint" style="margin-bottom:10px;">Chaque plan peut avoir une image de départ créée avec Seedream (avec tes personnages comme références). Elle remplace alors la dernière image du plan précédent.</div>
+  </div>
   <div id="filmShots"></div>
 
   <button class="generate-btn" id="filmGenerateBtn" style="margin-top:4px;">Générer / reprendre</button>
@@ -5228,7 +5240,7 @@
   const STORAGE_LLM_PROVIDER = "seedream_llm_provider";
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } }
-  function veniceKey() { return $("veniceKey").value.trim(); }
+  function veniceKey() { return $("veniceKey").value.replace(/^["'\s]+|["'\s]+$/g, "").replace(/^bearer\s+/i, "").trim(); }
   function llmProvider() { return $("llmProvider").value === "kie" ? "kie" : "venice"; }
   function applyLlmProviderUi() {
     const v = llmProvider() === "venice";
@@ -5245,7 +5257,18 @@
     el.textContent = "Solde Venice : ...";
     try {
       const res = await fetchWithTimeout(VENICE_BASE + "/billing/balance", { headers: { "Accept": "application/json", "Authorization": "Bearer " + key } }, 20000);
-      if (res.status === 401) { el.textContent = "Solde Venice : clé refusée (401)"; return null; }
+      if (res.status === 401 || res.status === 403) {
+        // The balance endpoint may need another key type than text generation: check the key on a simple call.
+        let textOk = false;
+        try {
+          const t = await fetchWithTimeout(VENICE_BASE + "/models?type=text", { headers: { "Accept": "application/json", "Authorization": "Bearer " + key } }, 20000);
+          textOk = t.ok;
+        } catch (e) { textOk = false; }
+        el.textContent = textOk
+          ? "Solde Venice : indisponible avec ce type de clé (" + res.status + "), mais la clé fonctionne pour l'assistant. Pour voir le solde, crée une clé « Admin » sur Venice."
+          : (res.status === 403 ? "Solde Venice : accès refusé (403), la clé est peut-être limitée à certaines adresses IP." : "Solde Venice : clé refusée (401). Vérifie qu'elle est complète, sans espace, et qu'elle n'a pas été supprimée sur Venice.");
+        return null;
+      }
       const d = await res.json();
       const b = d.balances || {};
       const parts = [];
@@ -5295,7 +5318,8 @@
     const raw = await res.text();
     let data;
     try { data = JSON.parse(raw); } catch (e) { throw new Error("réponse illisible (HTTP " + res.status + ") : " + raw.slice(0, 160)); }
-    if (res.status === 401) throw new Error("clé Venice refusée (401)");
+    if (res.status === 401) throw new Error("clé Venice refusée (401) : vérifie la clé (complète, active sur Venice)");
+    if (res.status === 403) throw new Error("accès refusé (403) : la clé est peut-être limitée à certaines adresses IP ou à certains modèles");
     if (res.status === 402) throw new Error("solde Venice insuffisant (402)");
     if (res.status === 429) throw new Error("trop de demandes (429), réessaie dans un instant");
     const out = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
@@ -6023,6 +6047,7 @@
           if (wan && blob.size > 10 * 1048576) throw new Error("le clip du plan précédent fait " + (blob.size / 1048576).toFixed(1) + " Mo : Wan 2.6 Vidéo→Vidéo accepte 10 Mo maximum. Utilise 720p ou une durée plus courte pour ce plan précédent.");
           srcUrl = await uploadVideoBlob(blob, apiKey, "film-prev");
         } else if (s.srcLocal || s.srcUrl) {
+          if (wan && (s.srcSize || 0) > 10 * 1048576) throw new Error("la vidéo source fait " + (s.srcSize / 1048576).toFixed(1) + " Mo : Wan 2.6 accepte 10 Mo maximum. Compresse-la ou choisis Kling Motion Control.");
           srcUrl = await ensureFilmSrcUrl(i, apiKey);
         }
         if (!srcUrl) throw new Error("ajoute une vidéo source à ce plan (ou coche « plan précédent »)");
@@ -6262,17 +6287,17 @@
       ta.addEventListener("input", () => { s.prompt = ta.value; saveFilm(); });
 
       const imgLab = document.createElement("label");
-      imgLab.className = "field-label";
+      imgLab.className = "field-label film-only-img";
       imgLab.style.marginTop = "8px";
       imgLab.textContent = "Image de référence du plan (optionnel)";
       const ita = document.createElement("textarea");
-      ita.className = "film-img-prompt";
+      ita.className = "film-img-prompt film-only-img";
       ita.style.minHeight = "50px";
       ita.placeholder = "Décris l'image à créer (vide = utilise l'action du plan). Les personnages cochés sont envoyés comme références.";
       ita.value = s.imgPrompt || "";
       ita.addEventListener("input", () => { s.imgPrompt = ita.value; saveFilm(); });
       const imgActions = document.createElement("div");
-      imgActions.className = "result-actions";
+      imgActions.className = "result-actions film-only-img";
       const imk = document.createElement("button");
       imk.className = "film-img-make";
       imk.addEventListener("click", () => {
@@ -6286,9 +6311,9 @@
       imgActions.appendChild(imk);
       imgActions.appendChild(idl);
       const ist = document.createElement("div");
-      ist.className = "film-shot-status film-img-status";
+      ist.className = "film-shot-status film-img-status film-only-img";
       const im = document.createElement("img");
-      im.className = "film-img thumb-clickable";
+      im.className = "film-img thumb-clickable film-only-img";
       im.style.cssText = "display:none; width:100%; border-radius:10px; margin-top:6px;";
       im.addEventListener("click", () => { if (im.src) openLightbox(im.src); });
 
@@ -6366,13 +6391,13 @@
           await idbPut(filmSrcKey(i), f);
           Object.assign(s, { srcLocal: true, srcUrl: null, srcAt: 0, srcName: f.name, srcSize: f.size, srcPrev: false });
           prevChk.checked = false;
-          saveFilm(); updSrc();
+          saveFilm(); updSrc(); renderFilmVidGrid();
         } catch (e) { srcInfo.textContent = "Vidéo non enregistrée : " + (e.message || e); }
       });
       srcDel.addEventListener("click", () => {
         filmForgetSrc(i);
         Object.assign(s, { srcLocal: false, srcUrl: null, srcAt: 0, srcName: "", srcSize: 0 });
-        saveFilm(); updSrc();
+        saveFilm(); updSrc(); renderFilmVidGrid();
       });
       v2vBox.appendChild(prevLab); v2vBox.appendChild(srcFile); v2vBox.appendChild(srcInfo); v2vBox.appendChild(srcDel);
       updSrc();
@@ -6456,11 +6481,95 @@
       wrap.appendChild(lab);
     });
   }
+  // --- import de vidéos (Film vidéos) : une vidéo = un plan ---
+  const filmVidUrls = new Map();
+  function filmVideoDuration(file) {
+    return new Promise(resolve => {
+      const v = document.createElement("video");
+      const url = URL.createObjectURL(file);
+      const done = d => { URL.revokeObjectURL(url); resolve(d); };
+      v.preload = "metadata";
+      v.onloadedmetadata = () => done(isFinite(v.duration) ? v.duration : 0);
+      v.onerror = () => done(0);
+      setTimeout(() => done(0), 5000);
+      v.src = url;
+    });
+  }
+  async function renderFilmVidGrid() {
+    const grid = $("filmVidGrid");
+    if (!grid) return;
+    grid.innerHTML = "";
+    let any = false;
+    for (let i = 0; i < film.shots.length; i++) {
+      const s = film.shots[i];
+      if (!(s.srcLocal || s.srcUrl)) continue;
+      any = true;
+      const box = document.createElement("div");
+      box.style.cssText = "position:relative;";
+      const v = document.createElement("video");
+      v.style.cssText = "width:100%; height:90px; object-fit:cover; border-radius:8px; background:#0e0d0a;";
+      v.controls = true; v.muted = true; v.playsInline = true;
+      const key = filmSrcKey(i);
+      if (!filmVidUrls.has(key)) {
+        try { const blob = await idbGet(key); if (blob) filmVidUrls.set(key, URL.createObjectURL(blob)); } catch (e) { /* no preview */ }
+      }
+      if (filmVidUrls.has(key)) v.src = filmVidUrls.get(key);
+      const cap = document.createElement("div");
+      cap.style.cssText = "font-size:12px; word-break:break-all; margin-top:2px;";
+      cap.textContent = "Plan " + (i + 1) + " — " + (s.srcName || "vidéo") + " (" + ((s.srcSize || 0) / 1048576).toFixed(1) + " Mo)";
+      const del = document.createElement("button");
+      del.type = "button"; del.textContent = "×";
+      del.style.cssText = "position:absolute; top:2px; right:2px; width:24px; height:24px; padding:0; border-radius:12px; line-height:1;";
+      del.addEventListener("click", () => {
+        if (!confirm("Retirer la vidéo source du plan " + (i + 1) + " ?")) return;
+        if (filmVidUrls.has(key)) { URL.revokeObjectURL(filmVidUrls.get(key)); filmVidUrls.delete(key); }
+        filmForgetSrc(i);
+        Object.assign(s, { srcLocal: false, srcUrl: null, srcAt: 0, srcName: "", srcSize: 0 });
+        saveFilm();
+        renderFilmShots();
+        renderFilmVidGrid();
+      });
+      box.appendChild(v); box.appendChild(cap); box.appendChild(del);
+      grid.appendChild(box);
+    }
+    if (!any) { const e = document.createElement("div"); e.className = "empty-hint"; e.textContent = "Aucune vidéo importée pour l'instant."; grid.appendChild(e); }
+  }
+  async function filmImportVideos(files) {
+    if (filmRunning) { $("filmVidStatus").textContent = "Attends la fin de la génération en cours."; return; }
+    const wanLimit = 10 * 1048576;
+    let added = 0, big = 0;
+    for (const f of files) {
+      if (film.shots.length >= 30) { $("filmVidStatus").textContent = "30 plans maximum."; break; }
+      if (f.size > 100 * 1048576) { $("filmVidStatus").textContent = "« " + f.name + " » dépasse 100 Mo : ignorée."; continue; }
+      let idx = film.shots.findIndex(s => !(s.srcLocal || s.srcUrl) && !s.srcPrev && !s.prompt.trim() && s.status === "idle");
+      if (idx < 0) { film.shots.push(newFilmShot()); idx = film.shots.length - 1; }
+      const s = film.shots[idx];
+      try {
+        await idbPut(filmSrcKey(idx), f);
+      } catch (e) { $("filmVidStatus").textContent = "Vidéo non enregistrée : " + (e.message || e); continue; }
+      const d = await filmVideoDuration(f);
+      Object.assign(s, { srcLocal: true, srcUrl: null, srcAt: 0, srcName: f.name, srcSize: f.size, srcPrev: false, v2v: true });
+      if (d > 0) s.seconds = Math.min(FILM_MAX_CLIP, Math.max(FILM_MIN_CLIP, Math.round(d)));
+      if (f.size > wanLimit) big++;
+      added++;
+    }
+    film.shotCount = film.shots.length;
+    film.total = film.shots.reduce((a, s) => a + s.seconds, 0);
+    saveFilm();
+    applyFilmToControls();
+    $("filmVidStatus").textContent = added + " vidéo(s) importée(s)" + (big ? " — ⚠ " + big + " dépasse(nt) 10 Mo (limite de Wan 2.6, OK pour Kling)." : ".");
+  }
+  $("filmVidFiles").addEventListener("change", async () => {
+    const files = Array.from($("filmVidFiles").files || []);
+    $("filmVidFiles").value = "";
+    if (files.length) await filmImportVideos(files);
+  });
+
   function applyFilmUiMode() {
     $("tabFilm").dataset.mode = filmMode;
     $("filmTitle").textContent = filmMode === "vid" ? "🎞️ Film à partir de vidéos" : "🎞️ Film à partir d'images";
     $("filmIntro").textContent = filmMode === "vid"
-      ? "Chaque plan part d'une vidéo source (importée depuis ton téléphone, ou la vidéo du plan précédent) et en crée une nouvelle selon ton prompt. Un clip dure 30 s au maximum ; indique la durée totale et le nombre de plans."
+      ? "Un projet à part, qui part de tes propres vidéos : importe-les ci-dessous (une vidéo = un plan), décris pour chaque plan ce que la nouvelle vidéo doit montrer, puis lance la génération. Un plan peut aussi prendre comme source la vidéo du plan précédent."
       : "Un clip dure 30 s au maximum. Pour un film plus long, indique la durée totale et le nombre de plans : chaque plan reçoit le même contexte, les mêmes personnages et, si tu l'actives, la dernière image du plan précédent pour garder la continuité.";
   }
   function setFilmMode(mode) {
@@ -6515,6 +6624,7 @@
     $("filmLlmInstr").value = (film.llmInstr && film.llmInstr.trim()) ? film.llmInstr : FILM_LLM_INSTR_DEFAULT;
     applyFilmRefMode();
     renderFilmRefImages();
+    renderFilmVidGrid();
     renderFilmChars();
     renderFilmShots();
   }
