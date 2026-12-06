@@ -806,13 +806,14 @@
   .as-act { border:1px dashed var(--border); border-radius:8px; padding:7px; font-size:13px; }
   .as-act-ok { color:var(--ok); font-size:12px; margin-top:3px; }
   .as-act-err { color:var(--err); font-size:12px; margin-top:3px; }
+  .as-sep { text-align:center; font-size:12px; color:var(--text-dim); border-top:1px dashed var(--border); padding-top:6px; margin:4px 0; }
   #asStatus { font-size:12px; min-height:16px; color:var(--text-dim); margin:4px 0; }
 </style>
 </head>
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v123</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v124</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1809,7 +1810,7 @@
 
 <button type="button" id="asFab" aria-label="Assistant IA">💬</button>
 <div id="asPanel">
-  <div class="as-head"><strong id="asTitle">💬 Assistant</strong><button type="button" class="as-small" id="asShrink" title="Réduire / agrandir">↕︎</button><button type="button" class="as-small" id="asClear">Effacer</button><button type="button" class="as-small" id="asClose">Fermer ✕</button></div>
+  <div class="as-head"><strong id="asTitle">💬 Assistant</strong><button type="button" class="as-small" id="asShrink" title="Réduire / agrandir">↕︎</button><button type="button" class="as-small" id="asNew" title="Nouvelle création : l'assistant oublie la discussion précédente">🆕 Nouveau</button><button type="button" class="as-small" id="asClear">Effacer</button><button type="button" class="as-small" id="asClose">Fermer ✕</button></div>
   <div id="asLog"></div>
   <div id="asChips" style="display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px;"></div>
   <details id="asSettings" style="margin-top:4px;"><summary style="cursor:pointer; font-size:13px;">⚙️ Réglages de l'assistant</summary>
@@ -7122,6 +7123,7 @@
       log.appendChild(d);
     }
     h.forEach((m, mi) => {
+      if (m.role === "sep") { const sp = document.createElement("div"); sp.className = "as-sep"; sp.textContent = "🆕 Nouvelle création — la discussion au-dessus n'est plus prise en compte"; log.appendChild(sp); return; }
       const b = document.createElement("div");
       b.className = "as-msg " + (m.role === "user" ? "as-user" : "as-ai");
       const t = document.createElement("div");
@@ -7275,18 +7277,11 @@
   }
   const AS_RULES_KEY = "seedream_as_rules";
   const AS_RULES_DEFAULT = "Tu es mon directeur artistique et mon expert du prompting, pas un traducteur : enrichis mes idées avec des choix créatifs concrets (lieu, lumière, cadrage, mouvement, ambiance, style), dis-moi ce que tu as ajouté pour que je puisse le refuser, propose des variantes et pose-moi des questions utiles quand il manque quelque chose d'important. Quand je demande une modification, garde tout ce qui ne change pas. Écris les prompts d'image et de vidéo en anglais, les scénarios en français, et tes explications en français. Sois direct, sans blabla ni précautions inutiles.";
-  const AS_FIELDS = {
-    t2iPrompt: ["txt2img", "prompt Texte→Image"], t2iAspectRatio: ["txt2img", "format de l'image Texte→Image"],
-    prompt: ["generation", "prompt Image→Image"], aspectRatio: ["generation", "format de l'image Image→Image"],
-    videoPrompt: ["video", "prompt Image→Vidéo"], videoDuration: ["video", "durée de la vidéo (secondes)"], videoResolution: ["video", "résolution vidéo"], videoAspectRatio: ["video", "format vidéo"],
-    v2vPrompt: ["v2v", "prompt Vidéo→Vidéo"], v2vDuration: ["v2v", "durée Vidéo→Vidéo"],
-    charName: ["characters", "nom du personnage en cours de création"], charDistinctive: ["characters", "signes distinctifs du personnage en cours de création"],
-    filmScenario: ["film", "scénario du film (dans l'onglet film ouvert)"], filmBible: ["film", "style / ambiance générale du film"],
-    filmTotal: ["film", "durée totale du film en secondes (puis action split)"], filmShotCount: ["film", "nombre de plans (puis action split)"],
-    filmResolution: ["film", "résolution des plans"], filmAspect: ["film", "format des plans"],
-    filmLlmFreedom: ["film", "liberté de l'IA pour écrire les plans : faithful (suit le scénario) ou free (invente)"], filmPromptLang: ["film", "langue des prompts de plans : fr ou en"]
+  const AS_HINTS = {
+    filmLlmFreedom: "faithful (suit le scénario) ou free (invente)", filmPromptLang: "fr ou en",
+    filmImgExtra: "JSON avancé envoyé à Seedream pour les images du film, objet JSON valide, ex : {\"seed\":1234} (vide = rien)",
+    filmTotal: "durée totale en s ; applique ensuite avec le bouton filmSplitBtn", filmShotCount: "nombre de plans ; applique ensuite avec filmSplitBtn"
   };
-  const AS_GEN_BTN = { txt2img: "t2iGenerateBtn", generation: "generateBtn", video: "videoGenerateBtn", v2v: "v2vGenerateBtn", characters: "charGenerateBtn", film: "filmGenerateBtn", filmv: "filmGenerateBtn" };
   const AS_MANUAL = [
     "SEEDREAM STUDIO — CE QUE TU DOIS SAVOIR DE L'APPLI",
     "Tu es l'assistant intégré à « Seedream Studio », l'appli web personnelle (PWA Android, en français) de l'utilisateur pour créer des images et des vidéos par IA via kie.ai. Il saisit sa clé kie.ai en haut de la page ; chaque génération consomme des crédits kie.ai (solde affiché en haut). Une clé Venice AI sert à toi et à l'écriture automatique des plans de film (tu peux aussi tourner sur Gemini/Grok via kie selon le réglage). Tu peux discuter librement avec lui, naviguer entre les onglets et remplir les champs pour lui (voir ACTIONS).",
@@ -7301,41 +7296,85 @@
     "- filmv « Film vidéos » : même principe, mais chaque plan part d'une vidéo source importée qui est transformée (vidéo→vidéo). C'est un projet séparé de « Film images ».",
     "FAITS IMPORTANTS : Seedream et les modèles vidéo n'ont aucune mémoire et ne voient JAMAIS cette conversation, les prompts sauvegardés, les storyboards, le scénario, la mémoire ni les règles ci-dessous : ils ne reçoivent que le texte du champ de prompt et les images de référence. Un prompt doit donc être complet et autonome, et ne jamais renvoyer à une note (« comme mon prompt X »). Tu es le seul à lire les prompts sauvegardés : lis-les, extrais-en ce qui est utile, et écris un prompt nouveau qui l'intègre. Les modèles comprennent mieux les prompts d'image et de vidéo en anglais. Pour un prompt vidéo, l'image de départ est déjà fixée : décris ce qui bouge (caméra, action dans l'ordre, rythme, émotions, son). Pour Seedream : sujet, action, lieu, lumière, ambiance, style, cadrage."
   ].join("\n");
+  const AS_GEN_BTN = { txt2img: "t2iGenerateBtn", generation: "generateBtn", video: "videoGenerateBtn", v2v: "v2vGenerateBtn", characters: "charGenerateBtn", film: "filmGenerateBtn", filmv: "filmGenerateBtn" };
   const AS_PROTOCOL = [
-    "ACTIONS : tu réponds d'abord en texte libre, naturel, comme dans une vraie discussion (aucun JSON obligatoire). Si tu veux agir dans l'appli, ajoute À LA FIN un seul bloc <actions>[ … ]</actions> contenant un tableau JSON d'actions, exécutées dans l'ordre :",
+    "ACTIONS : tu réponds d'abord en texte libre, naturel, comme dans une vraie discussion (aucun JSON obligatoire). Pour agir dans l'appli, ajoute À LA FIN un seul bloc <actions>[ … ]</actions> contenant un tableau JSON d'actions, exécutées dans l'ordre. Tu as accès à TOUS les contrôles listés dans « CONTRÔLES DE L'APPLI » (résolution, format, durée, modèle, qualité, JSON avancé, cohérence visage/corps/cheveux, etc.) : sers-toi-en pour régler toi-même tout ce qui est utile, sans demander à l'utilisateur de le faire.",
     "- {\"do\":\"goto\",\"tab\":\"film\"} : ouvre un onglet (ids : txt2img, generation, video, v2v, characters, pose, film, filmv).",
-    "- {\"do\":\"set\",\"field\":\"videoPrompt\",\"value\":\"texte complet\"} : remplit un champ de la liste « CHAMPS MODIFIABLES » (texte COMPLET prêt à l'emploi, pas seulement les changements ; pour une liste déroulante, une des valeurs proposées). Pour les champs de film, ouvre d'abord le bon onglet (film ou filmv).",
-    "- {\"do\":\"shot\",\"n\":2,\"prompt\":\"action vidéo\",\"image\":\"prompt de l'image de départ\"} : écrit le plan n d'un film (onglet film/filmv courant). Les plans déjà générés ne sont pas modifiés.",
-    "- {\"do\":\"plans\"} : lance « Générer les plans » (l'IA écrit tous les plans à partir du scénario du film).",
-    "- {\"do\":\"split\"} : applique la durée totale et le nombre de plans réglés (découpe le film).",
-    "- {\"do\":\"generate\",\"tab\":\"video\"} (ajoute \"what\":\"images\" pour créer les images manquantes d'un film) : lance la génération. Cela dépense des crédits : l'utilisateur doit confirmer.",
-    "- {\"do\":\"remember\",\"text\":\"phrase courte\"} : retient une préférence ou un fait durable sur l'utilisateur (style, goûts, règles, projets en cours). {\"do\":\"forget\",\"text\":\"morceau d'une ligne de mémoire\"} : l'oublie.",
-    "N'agis que si c'est utile à la demande ; explique en une phrase ce que tu fais dans ton texte. L'appli n'ajoute aucune restriction de son côté : l'utilisateur fixe tes règles dans la section RÈGLES."
+    "- {\"do\":\"set\",\"field\":\"<id d'un champ, liste déroulante ou case>\",\"value\":\"…\"} : règle n'importe quel contrôle non-bouton. Texte complet et prêt à l'emploi pour un champ de prompt ; pour une liste, l'une des valeurs indiquées ; pour une case, \"true\" ou \"false\" ; pour un champ JSON, un JSON valide. Les contrôles de film concernent le film de l'onglet film/filmv ouvert : ouvre d'abord le bon onglet.",
+    "- {\"do\":\"click\",\"id\":\"<id d'un BOUTON>\"} : appuie sur n'importe quel bouton de la liste (générer, sauver un prompt, appliquer, découper, ajouter une URL, nouveau film, etc.). Les boutons qui dépensent des crédits ou suppriment des données demandent la confirmation de l'utilisateur. Pour ajouter une image par adresse : set sur le champ d'URL puis click sur son bouton.",
+    "- {\"do\":\"shot\",\"n\":2,\"prompt\":\"action vidéo\",\"image\":\"prompt de l'image de départ\",\"seconds\":8} : écrit le plan n d'un film (onglet film/filmv courant). Les plans déjà générés ne sont pas modifiés. {\"do\":\"shotimage\",\"n\":2} crée l'image de départ du plan n (crédits).",
+    "- {\"do\":\"plans\"} : lance « Générer les plans » (l'IA écrit tous les plans à partir du scénario). {\"do\":\"split\"} : applique durée totale / nombre de plans. {\"do\":\"generate\",\"tab\":\"video\"} (ou \"what\":\"images\" pour les images manquantes d'un film) : lance la génération de l'onglet.",
+    "- {\"do\":\"remember\",\"text\":\"phrase courte\"} : retient un fait ou une préférence durable sur l'utilisateur. {\"do\":\"forget\",\"text\":\"morceau d'une ligne de mémoire\"} : l'oublie.",
+    "- {\"do\":\"new_topic\"} : marque le début d'une NOUVELLE création, la discussion précédente est alors oubliée (la mémoire reste). Fais-le toi-même dès que l'utilisateur démarre une idée sans rapport avec la précédente, ou après avoir lancé une génération.",
+    "Quand un résultat d'action échoue, tu reçois l'erreur et tu corriges. Si un champ est déjà rempli, c'est lui qui fait foi : l'ancienne discussion n'est qu'un contexte, ne réutilise pas un ancien prompt pour une nouvelle demande. N'agis que si c'est utile ; dis en une phrase ce que tu fais. L'appli n'ajoute aucune restriction de son côté : l'utilisateur fixe tes règles dans la section RÈGLES."
   ].join("\n");
   function asRules() { const r = lsGet(AS_RULES_KEY); return (r && r.trim()) ? r : AS_RULES_DEFAULT; }
+  const AS_PANELS = { txt2img: "tabTxt2Img", generation: "tabGeneration", video: "tabVideo", v2v: "tabV2V", characters: "tabCharacters", pose: "tabPose", film: "tabFilm" };
+  const AS_SPEND_RE = /generate|imgall|runfilm|capturebtn$/i;
+  const AS_DESTRUCT_RE = /delete|remove|clear|reset|supprim|vider|effac|clean/i;
+  const AS_FILE_RE = /pick|import|upload|choisir|parcourir|fichier|ajouter.*(image|vid)/i;
+  function asLabelOf(el) {
+    if (el.tagName === "BUTTON") return (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 50);
+    let l = el.closest("label");
+    if (l) { const t = (l.textContent || "").replace(/\s+/g, " ").trim(); if (t) return t.slice(0, 60); }
+    let n = el;
+    for (let k = 0; k < 4 && n; k++) {
+      let p = n.previousElementSibling;
+      while (p) { if (p.tagName === "LABEL") return (p.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60); if (/^H[1-6]$/.test(p.tagName)) break; p = p.previousElementSibling; }
+      n = n.parentElement;
+      if (n && n.tagName === "LABEL") return (n.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    }
+    return (el.getAttribute("placeholder") || el.getAttribute("title") || "").slice(0, 60);
+  }
+  function asControls() {
+    const out = [];
+    Object.keys(AS_PANELS).forEach(tab => {
+      const root = $(AS_PANELS[tab]); if (!root) return;
+      root.querySelectorAll("input[id],select[id],textarea[id],button[id]").forEach(el => {
+        const type = (el.getAttribute("type") || "").toLowerCase();
+        if (type === "file" || type === "password") return;
+        if (el.tagName === "BUTTON" && AS_FILE_RE.test(el.id + " " + el.textContent)) { out.push({ id: el.id, tab, kind: "file", label: asLabelOf(el) }); return; }
+        const kind = el.tagName === "BUTTON" ? "button" : el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "text" : (type === "checkbox" ? "checkbox" : (type === "number" || type === "range") ? "number" : "text");
+        out.push({ id: el.id, tab, kind, label: asLabelOf(el), el });
+      });
+    });
+    return out;
+  }
+  function asControl(id) { return asControls().find(c => c.id === id); }
   function asCatalogue() {
-    return Object.keys(AS_FIELDS).map(id => {
-      const el = $(id); if (!el) return null;
-      let opts = "";
-      if (el.tagName === "SELECT") opts = " — valeurs : " + Array.from(el.options).map(o => o.value + (o.text && o.text !== o.value ? " (" + o.text.slice(0, 30) + ")" : "")).join(" | ");
-      return "- " + id + " (onglet " + AS_FIELDS[id][0] + ") : " + AS_FIELDS[id][1] + opts;
-    }).filter(Boolean).join("\n");
+    const rows = asControls().filter(c => c.kind !== "file").map(c => {
+      const base = c.id + " [" + c.tab + "] " + (c.kind === "button" ? "BOUTON" : c.kind) + " « " + c.label + " »";
+      let extra = "";
+      if (c.kind === "select") extra = " valeurs : " + Array.from(c.el.options).slice(0, 14).map(o => o.value + (o.text && o.text !== o.value ? "=" + o.text.slice(0, 22) : "")).join(" | ");
+      if (AS_HINTS[c.id]) extra += (extra ? " ; " : " ") + AS_HINTS[c.id];
+      return "- " + base + extra;
+    });
+    const files = asControls().filter(c => c.kind === "file").map(c => c.id + " (« " + c.label + " »)");
+    return rows.join("\n") + "\n(Boutons qui ouvrent le sélecteur de fichiers de l'utilisateur, que tu ne peux PAS déclencher : " + files.join(", ") + ")";
   }
   function asState() {
     const cut = (t, n) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
     const L = ["ÉTAT ACTUEL DE L'APPLI", "Onglet ouvert : « " + AS_TABS[asTab].label + " » (" + asTab + ")."];
-    const f = [];
-    Object.keys(AS_FIELDS).forEach(id => { const el = $(id); if (!el) return; const v = String(el.value || "").trim(); if (v) f.push("- " + id + " = « " + cut(v, el.tagName === "TEXTAREA" ? 800 : 60) + " »"); });
-    L.push("Champs remplis :\n" + (f.join("\n") || "(aucun)"));
+    const cur = [], other = [];
+    asControls().forEach(c => {
+      if (!c.el || c.kind === "button") return;
+      const v = c.kind === "checkbox" ? (c.el.checked ? "true" : "") : String(c.el.value || "").trim();
+      if (!v) return;
+      const same = (c.tab === asTab) || (c.tab === "film" && (asTab === "film" || asTab === "filmv"));
+      const line = "- " + c.id + " = « " + cut(v, same ? 600 : 160) + " »";
+      if (same) cur.push(line); else if (c.kind === "text" && c.el.tagName === "TEXTAREA") other.push(line);
+    });
+    L.push("Valeurs des contrôles de l'onglet ouvert (non vides) :\n" + (cur.join("\n") || "(tous vides)"));
+    if (other.length) L.push("Prompts remplis dans les autres onglets :\n" + other.join("\n"));
     let chars = []; try { chars = getCharacters().map(c => c.name); } catch (e) { /* ignore */ }
     L.push("Personnages enregistrés : " + (chars.length ? chars.join(", ") : "aucun") + ".");
     L.push("Images chargées : Image→Image " + referenceImages.length + ", Image→Vidéo " + videoReferenceImages.length + ", Vidéo→Vidéo " + v2vVideos.length + " vidéo(s)" + (v2vImage ? " + 1 image" : "") + ".");
-    const durs = film.shots.map((s, i) => "Plan " + (i + 1) + " (" + s.seconds + " s, " + ({ success: "généré", running: "en cours", fail: "échec" }[s.status] || "à faire") + ")" + (s.prompt ? " action : " + cut(s.prompt, 220) : " action : (vide)") + (s.imgPrompt ? " | image : " + cut(s.imgPrompt, 220) : "")).join("\n");
-    L.push("Film actuellement chargé (" + (filmMode === "vid" ? "Film vidéos" : "Film images") + ") : " + film.shots.length + " plans, durée totale " + film.total + " s, personnages choisis : " + (film.chars.length ? film.chars.join(", ") : "aucun") + ", liberté IA : " + (film.llmFreedom === "free" ? "free" : "faithful") + ".\n" + durs);
+    const durs = film.shots.map((s, i) => "Plan " + (i + 1) + " (" + s.seconds + " s, " + ({ success: "généré", running: "en cours", fail: "échec" }[s.status] || "à faire") + (s.imgUrl || s.imgLocal ? ", image prête" : "") + ")" + (s.prompt ? " action : " + cut(s.prompt, 220) : " action : (vide)") + (s.imgPrompt ? " | image : " + cut(s.imgPrompt, 220) : "")).join("\n");
+    L.push("Film actuellement chargé (" + (filmMode === "vid" ? "Film vidéos" : "Film images") + ") : " + film.shots.length + " plans, durée totale " + film.total + " s, personnages choisis : " + (film.chars.length ? film.chars.join(", ") : "aucun") + ".\n" + durs);
     return L.join("\n");
   }
   function asContext() {
-    const L = [AS_MANUAL, asState(), "CHAMPS MODIFIABLES (pour l'action set) :\n" + asCatalogue(), "RÈGLES FIXÉES PAR L'UTILISATEUR (elles priment sur tes habitudes) :\n" + asRules()];
+    const L = [AS_MANUAL, asState(), "CONTRÔLES DE L'APPLI (id [onglet] type « libellé »), utilisables avec set et click :\n" + asCatalogue(), "RÈGLES FIXÉES PAR L'UTILISATEUR (elles priment sur tes habitudes) :\n" + asRules()];
     const prefs = asPrefs();
     L.push("MÉMOIRE (ce que tu sais de l'utilisateur, à respecter et à enrichir avec remember) :\n" + (prefs.length ? "- " + prefs.join("\n- ") : "(vide pour l'instant)"));
     const chosen = asChosen();
@@ -7375,13 +7414,16 @@
   function asDescribe(a) {
     const d = String(a.do || "").toLowerCase(), cut = (t, n) => String(t || "").replace(/\s+/g, " ").slice(0, n) + (String(t || "").length > n ? "…" : "");
     if (d === "goto") return "🧭 Aller à l'onglet « " + ((AS_TABS[a.tab] || {}).label || a.tab) + " »";
-    if (d === "set") return "✍️ Écrire dans « " + a.field + " » : " + cut(a.value, 260);
+    if (d === "set") return "✍️ Régler « " + a.field + " » : " + cut(a.value, 260);
+    if (d === "click") return "👆 Appuyer sur le bouton « " + a.id + " »";
     if (d === "shot") return "🎬 Plan " + a.n + (a.prompt ? " — action : " + cut(a.prompt, 160) : "") + (a.image ? " — image : " + cut(a.image, 160) : "");
+    if (d === "shotimage") return "🖼️ Créer l'image de départ du plan " + a.n + " (dépense des crédits)";
     if (d === "plans") return "✨ Lancer « Générer les plans » (l'IA écrit les plans du film)";
     if (d === "split") return "✂️ Appliquer la durée totale et le nombre de plans";
-    if (d === "generate") return "🚀 Lancer la génération " + (a.what === "images" ? "des images manquantes " : "") + "(onglet « " + ((AS_TABS[a.tab] || {}).label || a.tab) + " ») — dépense des crédits";
+    if (d === "generate") return "🚀 Lancer la génération " + (a.what === "images" ? "des images manquantes " : "") + "(onglet « " + ((AS_TABS[a.tab] || {}).label || a.tab || "ouvert") + " ») — dépense des crédits";
     if (d === "remember") return "🧠 Retenir : " + cut(a.text, 200);
     if (d === "forget") return "🧹 Oublier : " + cut(a.text, 200);
+    if (d === "new_topic") return "🆕 Nouvelle création (oublier la discussion précédente)";
     return "❔ Action inconnue : " + cut(JSON.stringify(a), 120);
   }
   async function asGoto(tab) {
@@ -7389,42 +7431,66 @@
     if (window.__tab !== tab) await switchTab(tab);
     if (window.__tab !== tab) throw new Error("changement d'onglet impossible (génération en cours ?)");
   }
+  async function asEnsureFilmTab() { if (window.__tab !== "film" && window.__tab !== "filmv") await asGoto("film"); }
+  async function asClickBtn(id, why) {
+    const c = asControl(id);
+    if (!c) throw new Error("bouton introuvable : " + id);
+    if (c.kind === "file") throw new Error("« " + c.label + " » ouvre le sélecteur de fichiers du téléphone : touche-le toi-même");
+    if (c.kind !== "button") throw new Error(id + " n'est pas un bouton");
+    const spend = AS_SPEND_RE.test(id), destr = AS_DESTRUCT_RE.test(id + " " + c.label);
+    if (spend && !confirm("L'assistant veut lancer : « " + c.label + " » (" + (AS_TABS[c.tab] || {}).label + ").\nCela peut consommer des crédits kie.ai. Confirmer ?")) throw new Error("annulé par toi");
+    if (!spend && destr && !confirm("L'assistant veut appuyer sur « " + c.label + " ». Cela peut supprimer ou réinitialiser des données. Confirmer ?")) throw new Error("annulé par toi");
+    if (c.tab === "film") await asEnsureFilmTab(); else await asGoto(c.tab);
+    if (c.el.disabled) throw new Error("le bouton est désactivé pour l'instant");
+    c.el.click();
+    return "Bouton « " + c.label + " » appuyé.";
+  }
   async function asRunAction(a) {
     const d = String(a.do || "").toLowerCase();
     if (d === "goto") { await asGoto(a.tab); return "Onglet « " + AS_TABS[a.tab].label + " » ouvert."; }
     if (d === "set") {
-      if (!AS_FIELDS[a.field]) throw new Error("champ non autorisé : " + a.field);
-      const el = $(a.field); if (!el) throw new Error("champ introuvable");
-      const v = String(a.value == null ? "" : a.value);
-      if (el.tagName === "SELECT") {
+      const c = asControl(a.field);
+      if (!c || c.kind === "button" || c.kind === "file") throw new Error("contrôle non modifiable : " + a.field);
+      const el = c.el, v = String(a.value == null ? "" : a.value);
+      if (c.kind === "select") {
         const o = Array.from(el.options).find(o => o.value === v) || Array.from(el.options).find(o => o.value.toLowerCase() === v.toLowerCase() || o.text.toLowerCase() === v.toLowerCase());
-        if (!o) throw new Error("valeur « " + v + " » impossible pour " + a.field);
+        if (!o) throw new Error("valeur « " + v + " » impossible pour " + a.field + " (valeurs : " + Array.from(el.options).map(o => o.value).slice(0, 12).join(", ") + ")");
         el.value = o.value;
-      } else el.value = v;
+      } else if (c.kind === "checkbox") el.checked = /^(true|1|oui|on|yes)$/i.test(v);
+      else el.value = v;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
-      return "Champ « " + a.field + " » rempli.";
+      return "« " + a.field + " » réglé.";
     }
+    if (d === "click") return await asClickBtn(String(a.id || ""));
     if (d === "shot") {
-      if (window.__tab !== "film" && window.__tab !== "filmv") await asGoto("film");
+      await asEnsureFilmTab();
       const i = parseInt(a.n, 10) - 1;
       if (!(i >= 0 && i < film.shots.length)) throw new Error("le plan " + a.n + " n'existe pas (le film a " + film.shots.length + " plans)");
       const s = film.shots[i];
       if (s.status === "success" || s.status === "running") throw new Error("le plan " + a.n + " est déjà généré ou en cours");
       if (a.prompt != null) s.prompt = String(a.prompt);
       if (a.image != null) s.imgPrompt = String(a.image);
+      if (a.seconds != null) { const sec = parseInt(a.seconds, 10); if (sec > 0 && sec <= 30) s.seconds = sec; }
       saveFilm(); applyFilmToControls();
       return "Plan " + a.n + " écrit.";
     }
-    if (d === "plans") { if (window.__tab !== "film" && window.__tab !== "filmv") await asGoto("film"); await filmGeneratePlans(); return "Génération des plans lancée (voir l'onglet Film)."; }
-    if (d === "split") { if (window.__tab !== "film" && window.__tab !== "filmv") await asGoto("film"); $("filmSplitBtn").click(); return "Film découpé."; }
+    if (d === "shotimage") {
+      await asEnsureFilmTab();
+      const i = parseInt(a.n, 10) - 1;
+      if (!(i >= 0 && i < film.shots.length)) throw new Error("le plan " + a.n + " n'existe pas");
+      if (!confirm("L'assistant veut créer l'image de départ du plan " + a.n + " avec Seedream (crédits kie.ai). Confirmer ?")) throw new Error("annulé par toi");
+      filmMakeImage(i); return "Création de l'image du plan " + a.n + " lancée.";
+    }
+    if (d === "plans") { await asEnsureFilmTab(); await filmGeneratePlans(); return "Génération des plans lancée (voir l'onglet Film)."; }
+    if (d === "split") { await asEnsureFilmTab(); $("filmSplitBtn").click(); return "Film découpé."; }
     if (d === "generate") {
       const tab = a.tab || window.__tab;
       const id = a.what === "images" ? "filmImgAllBtn" : AS_GEN_BTN[tab];
       if (!id) throw new Error("génération impossible pour cet onglet");
-      if (!confirm("L'assistant veut lancer une génération dans « " + AS_TABS[tab].label + " »" + (a.what === "images" ? " (images manquantes)" : "") + ".\nCela consomme des crédits kie.ai. Confirmer ?")) throw new Error("annulé par toi");
-      await asGoto(tab); $(id).click(); return "Génération lancée.";
+      const r = await asClickBtn(id); return r.replace("appuyé", "lancé");
     }
+    if (d === "new_topic") { const h = asHistory(); h.push({ role: "sep" }); asSaveHistory(h); return "Nouvelle création."; }
     if (d === "remember") { const add = asAddPrefs([a.text]); return add.length ? "Retenu." : "Déjà en mémoire."; }
     if (d === "forget") {
       const k = String(a.text || "").toLowerCase().trim(); if (!k) throw new Error("rien à oublier");
@@ -7449,11 +7515,13 @@
       if (asHistory()[mi].actions[k].state === "error") break;
     }
   }
-  async function asSend() {
+  async function asSend(autoMsg, depth) {
     if (asBusy) return;
     asTab = window.__tab || asTab;
-    const input = $("asInput"), msg = input.value.trim();
+    const input = $("asInput"), msg = (typeof autoMsg === "string" ? autoMsg : input.value).trim();
     if (!msg) return;
+    depth = depth || 0;
+    let followUp = null;
     const provider = llmProvider();
     const apiKey = provider === "venice" ? veniceKey() : $("apiKey").value.trim();
     const st = $("asStatus"); st.style.color = "";
@@ -7462,11 +7530,12 @@
     if (!model) { st.textContent = "Choisis le modèle IA dans l'onglet Film (« Modèle IA »)."; st.style.color = "var(--err)"; return; }
     asBusy = true; $("asSend").disabled = true;
     const hist = asHistory();
-    hist.push({ role: "user", content: msg });
-    asSaveHistory(hist); input.value = ""; asRender();
+    hist.push({ role: "user", content: msg, auto: typeof autoMsg === "string" ? true : undefined });
+    asSaveHistory(hist); if (typeof autoMsg !== "string") input.value = ""; asRender();
     st.textContent = "L'IA réfléchit…";
     try {
-      const transcript = hist.slice(-17, -1).map(m => (m.role === "user" ? "Utilisateur : " : "Toi : ") + m.content + (m.actions && m.actions.length ? "\n[tes actions : " + m.actions.map(a => asDescribe(a).slice(0, 140) + " → " + (a.state === "done" ? "faite" : a.state === "error" ? "échec" : "pas faite")).join(" ; ") + "]" : "")).join("\n\n");
+      const lastSep = hist.map(m => m.role).lastIndexOf("sep");
+      const transcript = hist.slice(lastSep + 1, -1).slice(-16).map(m => (m.role === "user" ? "Utilisateur : " : "Toi : ") + m.content + (m.actions && m.actions.length ? "\n[tes actions : " + m.actions.map(a => asDescribe(a).slice(0, 140) + " → " + (a.state === "done" ? "faite" : a.state === "error" ? "échec" : "pas faite")).join(" ; ") + "]" : "")).join("\n\n");
       const prompt = asContext() + (transcript ? "\n\nCONVERSATION JUSQU'ICI :\n" + transcript : "") + "\n\nNOUVEAU MESSAGE DE L'UTILISATEUR :\n" + msg;
       const parts = [{ type: "text", text: prompt }];
       let seen = 0;
@@ -7492,15 +7561,23 @@
       const mi = hist.length - 1;
       if (actions.length) {
         const auto = $("asAuto").value === "auto";
+        const errs = [];
         for (let k = 0; k < actions.length; k++) {
-          if (auto || String(actions[k].do).toLowerCase() === "remember") { await asExec(mi, k); if (asHistory()[mi].actions[k].state === "error" && auto) break; }
+          const dk = String(actions[k].do).toLowerCase();
+          if (auto || dk === "remember" || dk === "new_topic") {
+            await asExec(mi, k);
+            const ak = asHistory()[mi].actions[k];
+            if (ak.state === "error" && auto) { errs.push(asDescribe(ak) + " → " + ak.result); break; }
+          }
         }
+        if (errs.length && depth < 2) followUp = "(message automatique de l'appli) Une action a échoué : " + errs.join(" ; ") + ". Corrige et refais ce qu'il faut (ou explique-moi le blocage).";
       }
     } catch (e) {
       hist.pop(); asSaveHistory(hist); asRender(); input.value = msg;
       st.textContent = "Échec : " + (e.name === "AbortError" ? "délai dépassé, réessaie" : (e.message || e));
       st.style.color = "var(--err)";
     } finally { asBusy = false; $("asSend").disabled = false; }
+    if (followUp) await asSend(followUp, depth + 1);
   }
   function asOpen(open) {
     $("asPanel").style.display = open ? "flex" : "none";
@@ -7521,6 +7598,7 @@
   $("asAuto").addEventListener("change", () => lsSet("seedream_as_auto", $("asAuto").value));
   $("asRules").addEventListener("input", () => lsSet(AS_RULES_KEY, $("asRules").value));
   $("asRulesReset").addEventListener("click", () => { lsSet(AS_RULES_KEY, ""); $("asRules").value = AS_RULES_DEFAULT; });
+  $("asNew").addEventListener("click", () => { const h = asHistory(); if (h.length && h[h.length - 1].role !== "sep") { h.push({ role: "sep" }); asSaveHistory(h); } asRender(); $("asStatus").textContent = "🆕 Nouvelle création : je repars de zéro (ma mémoire reste)."; });
   $("asShrink").addEventListener("click", () => { $("asPanel").classList.toggle("as-small-panel"); });
   $("asLib").checked = lsGet("seedream_as_lib") !== "0";
   $("asLib").addEventListener("change", () => lsSet("seedream_as_lib", $("asLib").checked ? "1" : "0"));
