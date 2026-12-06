@@ -813,7 +813,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v124</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v125</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1611,6 +1611,10 @@
       <option value="body" selected>🧍 Corps (angles complets)</option>
       <option value="face">🙂 Visage (gros plan)</option>
     </select>
+
+    <button type="button" class="pick-btn" id="charDirectBtn" style="margin-top:10px;">📥 Importer directement une image comme planche (sans génération)</button>
+    <input type="file" id="charDirectFile" accept="image/*" style="display:none;">
+    <div class="empty-hint" style="margin-top:4px;">Choisis d'abord le nom et le type de planche (visage ou corps) ci-dessus, puis importe ta photo : elle est enregistrée telle quelle pour ce personnage, sans appel à l'IA et sans crédits. Tu peux ensuite l'utiliser comme référence dans les films.</div>
 
     <label class="field-label">Modèle</label>
     <select id="charModel">
@@ -3251,6 +3255,44 @@
     $("charImageFile").value = "";
   });
 
+  $("charDirectBtn").addEventListener("click", () => {
+    if (!$("charName").value.trim()) { setCharStatus("Donne d'abord un nom au personnage.", "err"); return; }
+    $("charDirectFile").click();
+  });
+  $("charDirectFile").addEventListener("change", async () => {
+    const f = $("charDirectFile").files && $("charDirectFile").files[0];
+    $("charDirectFile").value = "";
+    if (!f) return;
+    const name = $("charName").value.trim();
+    if (!name) { setCharStatus("Donne d'abord un nom au personnage.", "err"); return; }
+    const type = $("charSheetType").value === "face" ? "face" : "body";
+    try {
+      setCharStatus("Enregistrement de l'image…");
+      const dataUrl = await blobToJpegDataUrl(f, 2048);
+      const blob = await (await fetch(dataUrl)).blob();
+      if (!blob.type || blob.type.indexOf("image/") !== 0) throw new Error("ce fichier n'est pas une image");
+      await idbPut(sheetKey(name, type), blob);
+      forgetSheetObjectUrl(name, type);
+      const list = getCharacters();
+      let idx = findCharIndex(list, name);
+      if (idx === -1) { list.unshift({ name: name }); idx = 0; }
+      const h = $("charHeight").value.trim(), d = $("charDistinctive").value.trim();
+      if (h) list[idx].height = h;
+      if (d) list[idx].distinctive = d;
+      list[idx][type + "SheetUrl"] = null;
+      list[idx][type + "Prompt"] = "(image importée)";
+      list[idx][type + "SourceImages"] = [];
+      list[idx][type + "Timestamp"] = Date.now();
+      list[idx][type + "Local"] = true;
+      delete list[idx][type + "RefUrl"];
+      delete list[idx][type + "RefAt"];
+      setCharacters(list);
+      renderCharacters();
+      setCharStatus("✅ Image enregistrée comme planche " + (type === "face" ? "du visage" : "du corps") + " de « " + name + " ».", "ok");
+    } catch (e) {
+      setCharStatus("Import impossible : " + (e.message || e), "err");
+    }
+  });
   $("charGenerateBtn").addEventListener("click", async () => {
     const apiKey = $("apiKey").value.trim();
     const name = $("charName").value.trim();
