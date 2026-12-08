@@ -813,7 +813,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v125</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v126</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -1864,12 +1864,12 @@
     srcWrap.innerHTML = "";
     (entry.sourceImages || []).forEach(ref => {
       const img = document.createElement("img");
-      img.src = ref.url;
+      img.src = ref.preview || ref.url;
       img.referrerPolicy = "no-referrer";
       img.classList.add("thumb-clickable");
       img.addEventListener("click", (e) => {
         e.stopPropagation();
-        openLightbox(ref.url);
+        openLightbox(ref.preview || ref.url);
       });
       srcWrap.appendChild(img);
     });
@@ -2431,10 +2431,10 @@
       const item = document.createElement("div");
       item.className = "gallery-thumb-wrap";
       const img = document.createElement("img");
-      img.src = ref.url;
+      img.src = ref.preview || ref.url;
       img.referrerPolicy = "no-referrer";
       img.classList.add("thumb-clickable");
-      img.addEventListener("click", () => openLightbox(ref.url));
+      img.addEventListener("click", () => openLightbox(ref.preview || ref.url));
       if (ref.label) img.title = ref.label;
       const removeBtn = document.createElement("button");
       removeBtn.textContent = "×";
@@ -2854,16 +2854,35 @@
   // A public link is needed to use a sheet as a reference image. If the
   // sheet is stored in the app, send it to kie.ai again (links from the
   // upload service are temporary too, so a fresh one is reused for 2 days).
+  // Vérifie qu'une adresse d'image répond encore (les liens kie.ai expirent).
+  function urlAlive(url, ms) {
+    return new Promise(resolve => {
+      const im = new Image();
+      const t = setTimeout(() => { im.onload = im.onerror = null; resolve(true); }, ms || 7000); // lenteur ≠ lien mort
+      im.onload = () => { clearTimeout(t); resolve(true); };
+      im.onerror = () => { clearTimeout(t); resolve(false); };
+      im.referrerPolicy = "no-referrer";
+      im.src = url;
+    });
+  }
   async function resolveSheetRefUrl(c, type, warnings) {
     const list = getCharacters();
     const idx = findCharIndex(list, c.name);
     const cur = idx !== -1 ? list[idx] : c;
-    if (!cur[type + "Local"]) return cur[type + "SheetUrl"] || null;
-    if (cur[type + "RefUrl"] && Date.now() - (cur[type + "RefAt"] || 0) < 2 * 24 * 3600 * 1000) {
+    if (!cur[type + "Local"]) {
+      const u = cur[type + "SheetUrl"] || null;
+      if (u && !(await urlAlive(u))) throw new Error("planche " + (type === "face" ? "visage" : "corps") + " de « " + cur.name + " » : le lien kie.ai a expiré et il n'y a pas de copie dans l'app. Régénère la planche ou réimporte l'image.");
+      return u;
+    }
+    if (cur[type + "RefUrl"] && Date.now() - (cur[type + "RefAt"] || 0) < 24 * 3600 * 1000 && await urlAlive(cur[type + "RefUrl"])) {
       return cur[type + "RefUrl"];
     }
     const blob = await idbGet(sheetKey(cur.name, type));
-    if (!blob) return cur[type + "SheetUrl"] || null;
+    if (!blob) {
+      const u = cur[type + "SheetUrl"] || null;
+      if (u && !(await urlAlive(u))) throw new Error("planche " + (type === "face" ? "visage" : "corps") + " de « " + cur.name + " » : la copie interne est introuvable et le lien kie.ai a expiré. Réimporte l'image.");
+      return u;
+    }
     const apiKey = $("apiKey").value.trim();
     const typeLabel = type === "face" ? "visage" : "corps";
     let url;
@@ -2872,8 +2891,8 @@
       const dataUrl = await blobToJpegDataUrl(blob);
       url = await uploadDataUrl(dataUrl, apiKey, "sheet-" + type);
     } catch (err) {
-      if (cur[type + "SheetUrl"]) {
-        if (warnings) warnings.push("Planche " + typeLabel + " : renvoi vers kie.ai impossible (" + err.message + "), lien d'origine utilisé (il a peut-être expiré).");
+      if (cur[type + "SheetUrl"] && await urlAlive(cur[type + "SheetUrl"])) {
+        if (warnings) warnings.push("Planche " + typeLabel + " : renvoi vers kie.ai impossible (" + err.message + "), lien d'origine utilisé.");
         return cur[type + "SheetUrl"];
       }
       throw new Error("planche " + typeLabel + " : renvoi vers kie.ai impossible (" + err.message + ")");
@@ -2892,9 +2911,11 @@
     // Face first — the first reference image tends to get more weight
     // from the model, and identity fidelity matters most for the face.
     const faceUrl = await resolveSheetRefUrl(c, "face", warnings);
-    if (faceUrl) toAdd.push({ url: faceUrl, label: "🙂 Visage (gros plan) de \"" + c.name + "\"", kind: "gros plan du visage — référence fidèle et prioritaire des traits (identité) de ce personnage" + (c.distinctive ? ". Traits distinctifs : " + c.distinctive : "") });
+    const facePrev = (c.faceLocal ? await getSheetObjectUrl(c.name, "face").catch(() => null) : null) || undefined;
+    if (faceUrl) toAdd.push({ preview: facePrev, url: faceUrl, label: "🙂 Visage (gros plan) de \"" + c.name + "\"", kind: "gros plan du visage — référence fidèle et prioritaire des traits (identité) de ce personnage" + (c.distinctive ? ". Traits distinctifs : " + c.distinctive : "") });
     const bodyUrl = await resolveSheetRefUrl(c, "body", warnings);
-    if (bodyUrl) toAdd.push({ url: bodyUrl, label: "🧍 Planche corps de \"" + c.name + "\"", kind: "planche corps (plusieurs angles), référence fidèle des proportions" + (c.height ? " — ce personnage mesure " + c.height + " cm" : "") });
+    const bodyPrev = (c.bodyLocal ? await getSheetObjectUrl(c.name, "body").catch(() => null) : null) || undefined;
+    if (bodyUrl) toAdd.push({ preview: bodyPrev, url: bodyUrl, label: "🧍 Planche corps de \"" + c.name + "\"", kind: "planche corps (plusieurs angles), référence fidèle des proportions" + (c.height ? " — ce personnage mesure " + c.height + " cm" : "") });
     return toAdd;
   }
 
@@ -3907,10 +3928,10 @@
       const item = document.createElement("div");
       item.className = "gallery-thumb-wrap";
       const img = document.createElement("img");
-      img.src = ref.url;
+      img.src = ref.preview || ref.url;
       img.referrerPolicy = "no-referrer";
       img.classList.add("thumb-clickable");
-      img.addEventListener("click", () => openLightbox(ref.url));
+      img.addEventListener("click", () => openLightbox(ref.preview || ref.url));
       if (ref.label) img.title = ref.label;
       const removeBtn = document.createElement("button");
       removeBtn.textContent = "×";
