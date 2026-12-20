@@ -813,7 +813,7 @@
 <body>
 
 <header>
-  <div class="mark">Générateur perso · <span id="appVersion">v126</span></div>
+  <div class="mark">Générateur perso · <span id="appVersion">v127</span></div>
   <h1>Seedream Studio</h1>
   <p>Image-to-image via l'API kie.ai. Enregistre tes prompts préférés pour les réutiliser en un clic.</p>
 </header>
@@ -836,6 +836,19 @@
     <span id="balanceText">Solde : —</span>
     <button class="icon-btn" id="refreshBalanceBtn">↻</button>
   </div>
+</section>
+
+<section>
+  <h2>Sauvegarde / changer d'appareil</h2>
+  <div class="empty-hint">Chaque appareil et chaque navigateur garde ses propres données (prompts, personnages, films, réglages, clés). Pour passer du téléphone au PC : exporte ici, puis importe le fichier sur l'autre appareil.</div>
+  <label class="field-label" style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:14px; color:var(--text);"><input type="checkbox" id="fullBackupKeys" checked style="width:auto;"> Inclure mes clés API (kie.ai, Venice) — garde alors le fichier privé</label>
+  <div class="row" style="margin-top:8px;">
+    <button type="button" class="pick-btn" id="fullExportBtn">💼 Exporter tout</button>
+    <button type="button" class="pick-btn" id="fullImportBtn">📂 Importer une sauvegarde</button>
+  </div>
+  <input type="file" id="fullImportFile" accept=".json,application/json" style="display:none;">
+  <div id="fullBackupStatus" class="empty-hint" style="margin-top:6px;"></div>
+  <div id="fileProtoNote" class="empty-hint" style="display:none; margin-top:6px; color:var(--err);">⚠ Tu as ouvert l'appli depuis un fichier (file://). Dans ce mode, le mannequin 3D et l'installation en appli ne marchent pas, et les données sont à part. Utilise plutôt https://foxtrotdeltapapa.github.io/seedream-studio1/ (puis « Installer l'appli » dans Chrome/Edge).</div>
 </section>
 
 <section>
@@ -1819,6 +1832,9 @@
   <div id="asChips" style="display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px;"></div>
   <details id="asSettings" style="margin-top:4px;"><summary style="cursor:pointer; font-size:13px;">⚙️ Réglages de l'assistant</summary>
     <div id="asSettingsBody">
+      <label class="field-label" style="margin-top:6px;">IA utilisée par l'assistant</label>
+      <select id="asProvider"><option value="venice">Venice AI</option><option value="kie">kie.ai (Gemini / Grok)</option></select>
+      <div id="asProviderInfo" class="as-hint" style="padding:2px 0;"></div>
       <label class="field-label" style="margin-top:6px;">Autonomie</label>
       <select id="asAuto"><option value="ask">Je valide chaque action (boutons « ▶ Faire »)</option><option value="auto">Il agit directement (navigation, champs, plans)</option></select>
       <div class="as-hint" style="padding:2px 0;">Lancer une génération (qui coûte des crédits) demande toujours ta confirmation.</div>
@@ -4697,9 +4713,7 @@
         settled = true;
         reject(new Error("Délai dépassé (20s) pour charger mannequin.glb"));
       }, 20000);
-      loader.load(
-        "mannequin.glb",
-        (gltf) => {
+      const onOk = (gltf) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
@@ -4732,10 +4746,10 @@
           } catch (err) {
             reject(err);
           }
-        },
-        undefined,
-        (err) => { if (!settled) { settled = true; clearTimeout(timer); reject(err); } }
-      );
+        };
+      const onErr = (err) => { if (!settled) { settled = true; clearTimeout(timer); reject(err); } };
+      if (window.__glbBuffer) loader.parse(window.__glbBuffer, "", onOk, onErr);
+      else loader.load("mannequin.glb", onOk, undefined, onErr);
     });
   }
 
@@ -4835,9 +4849,26 @@
 
     try {
       $("poseLoading").textContent = "Chargement du mannequin...";
+      if (!window.__glbBuffer && location.protocol === "file:") {
+        try { const gb = await idbGet("mannequin.glb"); if (gb) window.__glbBuffer = await gb.arrayBuffer(); } catch (e) { /* ignore */ }
+      }
       await loadPoseModel(poseScene);
     } catch (err) {
-      $("poseLoading").textContent = "Impossible de charger le mannequin (mannequin.glb introuvable ?) : " + err.message;
+      const el = $("poseLoading");
+      el.textContent = "Impossible de charger le mannequin : " + (err && err.message ? err.message : "mannequin.glb introuvable") + ".";
+      if (location.protocol === "file:") {
+        el.appendChild(document.createElement("br"));
+        el.appendChild(document.createTextNode("Tu as ouvert l'appli depuis un fichier : le navigateur interdit de lire mannequin.glb. Choisis-le à la main (il est dans le dossier de l'appli), il sera retenu : "));
+        const b = document.createElement("button"); b.type = "button"; b.className = "pick-btn"; b.textContent = "📂 Choisir mannequin.glb";
+        const fi = document.createElement("input"); fi.type = "file"; fi.accept = ".glb,model/gltf-binary"; fi.style.display = "none";
+        b.addEventListener("click", () => fi.click());
+        fi.addEventListener("change", async () => {
+          const f = fi.files[0]; if (!f) return;
+          try { window.__glbBuffer = await f.arrayBuffer(); await idbPut("mannequin.glb", f); } catch (e) { /* ignore */ }
+          poseLoaded = false; initPoseEditor();
+        });
+        el.appendChild(b); el.appendChild(fi);
+      }
       return;
     }
     $("poseLoading").remove();
@@ -7143,6 +7174,63 @@
     }
   }, 2000);
 
+  // ---------- Sauvegarde complète / transfert vers un autre appareil ----------
+  function setFullBackupStatus(msg, kind) { const el = $("fullBackupStatus"); el.textContent = msg; el.className = "empty-hint" + (kind ? " " + kind : ""); }
+  async function exportFullBackup() {
+    const btn = $("fullExportBtn"); btn.disabled = true;
+    setFullBackupStatus("Préparation du fichier…");
+    try {
+      const withKeys = $("fullBackupKeys").checked;
+      const ls = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.indexOf("seedream_") !== 0 || k === STORAGE_CHARACTERS) continue;
+        if (!withKeys && (k === STORAGE_KEY || k === STORAGE_VENICE_KEY)) continue;
+        ls[k] = localStorage.getItem(k);
+      }
+      const { backup, missing } = await buildCharactersBackup();
+      const data = { app: "seedream-studio", kind: "full", version: 1, exportedAt: new Date().toISOString(), withKeys: withKeys, localStorage: ls, characters: backup };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+      const d = new Date(), pad = n => String(n).padStart(2, "0");
+      const a = document.createElement("a");
+      a.href = url; a.download = "seedream-sauvegarde-" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + ".json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setFullBackupStatus("✅ Fichier téléchargé : prompts, storyboards, films (textes), réglages, mémoire de l'assistant, personnages et leurs planches" + (withKeys ? ", clés API" : "") + "." + (missing.length ? " ⚠ Planches introuvables : " + missing.join(", ") + "." : "") + " Les images et vidéos des films ne sont pas incluses : télécharge-les à part.", "ok");
+    } catch (e) { setFullBackupStatus("Export impossible : " + (e.message || e), "err"); }
+    finally { btn.disabled = false; }
+  }
+  async function importFullBackupText(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error("ce fichier n'est pas une sauvegarde valide"); }
+    if (!data || data.app !== "seedream-studio") throw new Error("ce n'est pas une sauvegarde Seedream Studio");
+    if (data.kind === "characters") { const r = await importCharactersFromText(text); return "Personnages : " + r.added + " ajouté(s), " + r.replaced + " remplacé(s)."; }
+    if (data.kind !== "full" || !data.localStorage) throw new Error("format de sauvegarde inconnu");
+    if (!confirm("Restaurer cette sauvegarde ? Elle remplace les prompts, storyboards, films et réglages de CET appareil par ceux du fichier.")) throw new Error("annulé");
+    let n = 0;
+    Object.keys(data.localStorage).forEach(k => { if (k.indexOf("seedream_") === 0 && k !== STORAGE_CHARACTERS) { localStorage.setItem(k, data.localStorage[k]); n++; } });
+    let chars = "";
+    if (data.characters && Array.isArray(data.characters.characters)) {
+      localStorage.setItem(STORAGE_CHARACTERS, "[]");
+      const r = await importCharactersFromText(JSON.stringify(data.characters));
+      chars = " " + (r.added + r.replaced) + " personnage(s), " + r.sheets + " planche(s).";
+    }
+    return n + " réglage(s) restauré(s)." + chars;
+  }
+  $("fullExportBtn").addEventListener("click", exportFullBackup);
+  $("fullImportBtn").addEventListener("click", () => $("fullImportFile").click());
+  $("fullImportFile").addEventListener("change", async () => {
+    const f = $("fullImportFile").files[0]; $("fullImportFile").value = "";
+    if (!f) return;
+    setFullBackupStatus("Import en cours…");
+    try {
+      const msg = await importFullBackupText(await f.text());
+      setFullBackupStatus("✅ " + msg + " L'appli va se recharger…", "ok");
+      setTimeout(() => location.reload(), 1800);
+    } catch (e) { setFullBackupStatus(e.message === "annulé" ? "Import annulé." : "Import impossible : " + (e.message || e), "err"); }
+  });
+  if (location.protocol === "file:") $("fileProtoNote").style.display = "block";
+
   // ---------- Assistant IA (discussion) disponible dans tous les onglets ----------
   const AS_CHATS_KEY = "seedream_assistant_chats";
   const AS_PREFS_KEY = "seedream_llm_prefs";
@@ -7642,12 +7730,21 @@
     } finally { asBusy = false; $("asSend").disabled = false; }
     if (followUp) await asSend(followUp, depth + 1);
   }
+  function asRefreshProvider() {
+    const pv = llmProvider();
+    $("asProvider").value = pv;
+    const hasKey = pv === "venice" ? !!veniceKey() : !!$("apiKey").value.trim();
+    const model = pv === "venice" ? ($("veniceModel").value || "").trim() : (film.llmModel === "custom" ? (film.llmCustom || "") : film.llmModel);
+    $("asProviderInfo").textContent = "Modèle : " + (model || "(non choisi)") + (hasKey ? "" : " — ⚠ clé " + (pv === "venice" ? "Venice" : "kie.ai") + " absente sur cet appareil (entre-la en haut de la page ou importe ta sauvegarde)");
+  }
+  $("asProvider").addEventListener("change", () => { $("llmProvider").value = $("asProvider").value; $("llmProvider").dispatchEvent(new Event("change")); asRefreshProvider(); $("asTitle").textContent = $("asTitle").textContent.replace(/· (Venice|kie\.ai) ·/, "· " + (llmProvider() === "venice" ? "Venice" : "kie.ai") + " ·"); });
   function asOpen(open) {
     $("asPanel").style.display = open ? "flex" : "none";
     $("asFab").style.display = open ? "none" : "flex";
     if (open) {
       asTab = window.__tab || "generation";
-      $("asTitle").textContent = "💬 Assistant · onglet « " + AS_TABS[asTab].label + " »";
+      asRefreshProvider();
+      $("asTitle").textContent = "💬 Assistant · " + (llmProvider() === "venice" ? "Venice" : "kie.ai") + " · « " + AS_TABS[asTab].label + " »";
       $("asPrefs").value = lsGet(AS_PREFS_KEY) || "";
       $("asRules").value = asRules();
       $("asManualView").textContent = AS_MANUAL + "\n\n" + AS_PROTOCOL;
